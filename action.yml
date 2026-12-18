@@ -1,0 +1,42 @@
+name: Setup RepoCrew
+description: Install the verified RepoCrew Linux x64 binary and optionally Codex
+inputs:
+  codex:
+    description: Install the pinned Codex CLI for live work
+    default: 'false'
+runs:
+  using: composite
+  steps:
+    - name: Install RepoCrew
+      shell: bash
+      run: |
+        set -euo pipefail
+        [[ "$RUNNER_OS/$RUNNER_ARCH" == Linux/X64 ]] || { echo "Use a Linux x64 runner"; exit 1; }
+        read -r tag digest < "$GITHUB_ACTION_PATH/release.txt"
+        [[ "$tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ && "$digest" =~ ^[0-9a-f]{64}$ ]] || exit 1
+        dir=$(mktemp -d "$RUNNER_TEMP/repocrew.XXXXXXXX")
+        cd "$dir"
+        curl --proto '=https' --proto-redir '=https' -fsSL --retry 3 \
+          "https://github.com/heikki-laitala/repocrew-action/releases/download/$tag/repocrew-linux-amd64" -o repocrew
+        printf '%s  repocrew\n' "$digest" | sha256sum --check -
+        chmod +x repocrew
+        ./repocrew --version
+        echo "$dir" >> "$GITHUB_PATH"
+        echo "REPOCREW_CLI_HASH=$(sha256sum "$GITHUB_ACTION_PATH/cli/package-lock.json" | cut -d ' ' -f1)" >> "$GITHUB_ENV"
+    - name: Cache Codex packages
+      if: inputs.codex == 'true'
+      uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: ${{ runner.temp }}/repocrew-npm/_cacache
+        key: repocrew-cli-${{ runner.os }}-${{ runner.arch }}-${{ env.REPOCREW_CLI_HASH }}
+    - name: Install Codex CLI
+      if: inputs.codex == 'true'
+      shell: bash
+      run: |
+        set -euo pipefail
+        dir=$(mktemp -d "$RUNNER_TEMP/repocrew-cli.XXXXXXXX")
+        cp "$GITHUB_ACTION_PATH"/cli/package*.json "$dir/"
+        cd "$dir"
+        npm ci --prefer-offline --cache "$RUNNER_TEMP/repocrew-npm" --ignore-scripts --no-audit --no-fund
+        ./node_modules/.bin/codex --version
+        echo "$dir/node_modules/.bin" >> "$GITHUB_PATH"

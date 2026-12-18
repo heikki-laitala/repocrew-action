@@ -1,0 +1,175 @@
+name: RepoCrew
+on:
+  workflow_call:
+    inputs:
+      target:
+        description: Optional external target repository
+        type: string
+        default: ''
+      max_spend_usd:
+        description: OpenAI token budget in USD for the whole run
+        type: string
+        default: '20.00'
+      max_minutes:
+        description: Worker deadline in minutes (1-300)
+        type: number
+        default: 60
+      max_tasks:
+        description: Task limit (1-50)
+        type: number
+        default: 10
+      delivery:
+        type: string
+        default: branch
+      goal:
+        type: string
+        required: true
+      workers:
+        type: number
+        default: 3
+      mode:
+        type: string
+        default: codex
+      verify:
+        type: string
+        default: ''
+    secrets:
+      REPOCREW_TOKEN:
+        required: false
+      OPENAI_API_KEY:
+        required: false
+    outputs:
+      branch:
+        value: ${{ jobs.initialize.outputs.branch }}
+permissions:
+  contents: write
+  issues: read
+
+env:
+  TARGET: ${{ inputs.target || github.repository }}
+  DELIVERY: ${{ inputs.delivery || 'branch' }}
+  BRANCH: factory/${{ github.run_id }}-${{ github.run_attempt }}
+  MODE: ${{ inputs.mode }}
+  GOAL: ${{ inputs.goal }}
+  MAX_SPEND_USD: ${{ inputs.max_spend_usd }}
+  MAX_MINUTES: ${{ inputs.max_minutes }}
+  MAX_TASKS: ${{ inputs.max_tasks }}
+  GIT_AUTHOR_NAME: RepoCrew
+  GIT_AUTHOR_EMAIL: factory@users.noreply.github.com
+  GIT_COMMITTER_NAME: RepoCrew
+  GIT_COMMITTER_EMAIL: factory@users.noreply.github.com
+
+defaults:
+  run:
+    working-directory: project
+
+jobs:
+  initialize:
+    outputs:
+      timeout: ${{ steps.init.outputs.timeout }}
+      base: ${{ steps.init.outputs.base }}
+      branch: ${{ steps.init.outputs.branch }}
+      pool: ${{ steps.init.outputs.pool }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - &installer
+        name: Fetch installer at the reusable workflow revision
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: heikki-laitala/repocrew-action
+          ref: ${{ job.workflow_sha }}
+          path: installer
+          persist-credentials: false
+      - &install
+        name: Install RepoCrew and Codex
+        uses: ./installer
+        with:
+          codex: ${{ inputs.mode == 'codex' }}
+      - &target
+        name: Check out target
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: ${{ env.TARGET }}
+          token: ${{ inputs.target && secrets.REPOCREW_TOKEN || github.token }}
+          path: project
+          fetch-depth: 0
+      - name: Validate destination
+        env:
+          HAS_TOKEN: ${{ secrets.REPOCREW_TOKEN != '' }}
+        run: |
+          [[ "$TARGET" =~ ^[a-zA-Z0-9_.-]+/[a-zA-Z0-9_.-]+$ ]] || exit 1
+          case "$DELIVERY" in branch|pull-requests|auto-merge) ;; *) exit 1 ;; esac
+          if [[ "$TARGET" != "$GITHUB_REPOSITORY" || ( "$DELIVERY" != branch && "$MODE" == codex ) ]]; then
+            [[ "$HAS_TOKEN" == true ]] || { echo "Configure REPOCREW_TOKEN"; exit 1; }
+          fi
+      - id: init
+        run: repocrew start
+        env:
+          CODEX_API_KEY: ${{ inputs.mode == 'codex' && secrets.OPENAI_API_KEY || '' }}
+          GH_TOKEN: ${{ inputs.target && secrets.REPOCREW_TOKEN || github.token }}
+          POOL_SIZE: ${{ inputs.workers }}
+
+  workers:
+    needs: initialize
+    runs-on: ubuntu-latest
+    timeout-minutes: ${{ fromJSON(needs.initialize.outputs.timeout) }}
+    strategy:
+      fail-fast: false
+      matrix:
+        worker: ${{ fromJSON(needs.initialize.outputs.pool) }}
+    steps:
+      - *installer
+      - *install
+      - *target
+      - run: repocrew work
+        env:
+          WORKER: ${{ matrix.worker }}
+          CODEX_API_KEY: ${{ inputs.mode == 'codex' && secrets.OPENAI_API_KEY || '' }}
+
+  report:
+    outputs:
+      tip: ${{ steps.report.outputs.tip }}
+    needs: [initialize, workers]
+    if: "!cancelled() && needs.initialize.result == 'success'"
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    timeout-minutes: 25
+    steps:
+      - *installer
+      - &engine
+        uses: ./installer
+      - *target
+      - id: report
+        run: repocrew report
+      - name: Verify combined reviewed changes
+        if: inputs.verify != ''
+        env:
+          VERIFY: ${{ inputs.verify }}
+        run: |
+          git clone --quiet --no-local . "$RUNNER_TEMP/verify"
+          cd "$RUNNER_TEMP/verify"
+          git remote remove origin
+          repocrew filter
+          bash -eo pipefail -c "$VERIFY"
+
+  deliver:
+    needs: [initialize, workers, report]
+    if: >-
+      always() && !cancelled() && inputs.mode == 'codex' &&
+      (inputs.delivery == 'pull-requests' || inputs.delivery == 'auto-merge') &&
+      needs.initialize.result == 'success' && needs.workers.result == 'success' &&
+      needs.report.result == 'success'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - *installer
+      - *engine
+      - *target
+      - name: Publish reviewed changes
+        run: repocrew deliver
+        env:
+          GH_TOKEN: ${{ secrets.REPOCREW_TOKEN }}
+          BASE: ${{ needs.initialize.outputs.base }}
+          TIP: ${{ needs.report.outputs.tip }}

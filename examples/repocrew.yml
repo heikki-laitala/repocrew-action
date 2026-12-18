@@ -1,0 +1,45 @@
+name: RepoCrew
+on:
+  workflow_dispatch:
+    inputs:
+      max_spend_usd:
+        description: OpenAI token budget in USD for the whole run
+        type: string
+        default: '20.00'
+      max_minutes:
+        description: Worker deadline in minutes (1-300)
+        type: number
+        default: 60
+      max_tasks:
+        description: Task limit (1-50)
+        type: number
+        default: 10
+      goal:
+        description: Enter a goal, for example "Please fix two open issues"
+        type: string
+        required: true
+      workers:
+        type: number
+        description: Workers (2 to 6)
+        default: 3
+        required: true
+
+permissions:
+  contents: write
+  issues: read
+
+jobs:
+  factory:
+    uses: heikki-laitala/repocrew-action/.github/workflows/run.yml@v1
+    with:
+      goal: ${{ inputs.goal }}
+      max_spend_usd: ${{ inputs.max_spend_usd }}
+      max_minutes: ${{ inputs.max_minutes }}
+      max_tasks: ${{ inputs.max_tasks }}
+      workers: ${{ inputs.workers }}
+      delivery: branch
+      # Set verify to a trusted command from your repository's CI.
+      # verify: make test
+    secrets:
+      REPOCREW_TOKEN: ${{ secrets.REPOCREW_TOKEN }}
+      OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
