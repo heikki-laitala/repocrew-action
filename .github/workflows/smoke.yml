@@ -1,6 +1,13 @@
 name: Test public installer
 on:
   workflow_dispatch:
+    inputs:
+      preset:
+        description: Model preset to verify without paid calls
+        type: choice
+        options: [Economy, Balanced, Quality]
+        default: Balanced
+        required: true
 permissions:
   contents: read
 jobs:
@@ -16,6 +23,7 @@ jobs:
           codex: 'true'
       - name: Exercise handoff and review in disposable clones
         env:
+          PRESET: ${{ inputs.preset }}
           MODE: demo
           BRANCH: factory/test
           POOL_SIZE: 2
@@ -38,4 +46,5 @@ jobs:
           wait "$pid"
           cd init
           repocrew report
+          grep -F "Preset $PRESET." "$GITHUB_STEP_SUMMARY"
           git log --format=%s | grep 'marks task .* handoff'

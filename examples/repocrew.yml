@@ -2,6 +2,12 @@ name: RepoCrew
 on:
   workflow_dispatch:
     inputs:
+      preset:
+        description: Model preset
+        type: choice
+        options: [Economy, Balanced, Quality]
+        default: Balanced
+        required: true
       max_spend_usd:
         description: OpenAI token budget in USD for the whole run
         type: string
@@ -32,6 +38,7 @@ jobs:
   factory:
     uses: heikki-laitala/repocrew-action/.github/workflows/run.yml@v1
     with:
+      preset: ${{ inputs.preset }}
       goal: ${{ inputs.goal }}
       max_spend_usd: ${{ inputs.max_spend_usd }}
       max_minutes: ${{ inputs.max_minutes }}

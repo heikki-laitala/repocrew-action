@@ -2,6 +2,10 @@ name: RepoCrew
 on:
   workflow_call:
     inputs:
+      preset:
+        description: Model preset (Economy, Balanced or Quality)
+        type: string
+        default: Balanced
       target:
         description: Optional external target repository
         type: string
@@ -50,6 +54,7 @@ env:
   DELIVERY: ${{ inputs.delivery || 'branch' }}
   BRANCH: factory/${{ github.run_id }}-${{ github.run_attempt }}
   MODE: ${{ inputs.mode }}
+  PRESET: ${{ inputs.preset }}
   GOAL: ${{ inputs.goal }}
   MAX_SPEND_USD: ${{ inputs.max_spend_usd }}
   MAX_MINUTES: ${{ inputs.max_minutes }}

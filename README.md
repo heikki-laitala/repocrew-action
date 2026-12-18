@@ -20,10 +20,35 @@ To test without a model key, set `mode: demo` under `with`. A demo writes
 sample files on a new run branch and never delivers PRs. The default live
 example uses `delivery: branch`. Adding the workflow does not start a run.
 
+## Model presets
+
+Select a preset when starting the workflow. The selection applies to every
+worker and stays fixed for that run. Each session logs the model it uses.
+
+| Preset | Discovery and issue ranking | Implementation and suggestion replies | Peer review |
+| --- | --- | --- | --- |
+| Economy | GPT-6 Luna | GPT-6 Luna | GPT-5.4 mini |
+| Balanced (default) | GPT-6 Luna | GPT-5.4 mini | GPT-6.2 Sol |
+| Quality | GPT-6.2 Sol | GPT-6.2 Sol | GPT-6.2 Sol |
+
+Set `preset: Balanced` under `with` when calling the workflow directly.
+Existing callers that omit it default to Balanced. Copy the updated
+example to get the dropdown. Demo mode shows the selection without API calls.
+The API project needs access to every selected model. A failed request
+does not silently switch to another model.
+
+All models spend from the same run budget. For GPT-6, RepoCrew counts
+input tokens before generation, reserves for default 30-minute cache writes
+and up to 16,384 output tokens, and applies long-context rates above
+272,000 input tokens. It reconciles the reservation with reported usage.
+GPT-5.4 mini retains a full-context reservation of $0.373728 per request.
+The model prices follow [standard API rates](https://developers.openai.com/api/docs/pricing/).
+
 ## Inputs
 
 | Input | Default | Meaning |
 | --- | --- | --- |
+| preset | Balanced | Economy, Balanced or Quality |
 | goal | required | Goal for discovery or issue selection |
 | workers | 3 | Concurrent jobs, 2–6 |
 | max_spend_usd | '20.00' | Estimated OpenAI text token budget shared by the team |
@@ -58,7 +83,7 @@ satisfy GitHub approvals. Auto-merge additionally requires protected CI
 checks and repository auto-merge. The workflow requests auto-merge on the
 verified head and leaves GitHub to enforce the remaining requirements.
 
-Codex requests use GPT-5.4 mini with standard text pricing. Reservations
+Reservations
 use a conservative token estimate. The budget is not a provider billing
 guarantee. A run can stop early when funds are reserved. GitHub Actions
 usage is separate. Setup, verification and delivery can outlast the deadline.
