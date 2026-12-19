@@ -20,6 +20,21 @@ Choose `preflight` to validate the project or `demo` to simulate a team. A demo 
 sample files on a new run branch and never delivers PRs. The live
 example uses `delivery: branch`. Adding the workflow does not start a run.
 
+## Commit messages
+
+For public dispatches (`dispatch_inputs: true`), each coding worker
+writes a title and short description for its actual edits. RepoCrew asks
+it to follow the target repository's commit style and use Conventional
+Commits by default. For issue tasks, RepoCrew adds the issue number,
+for example `feat: filter check results by path (#115)`.
+
+RepoCrew uses these messages on the work branch and when preparing
+reviewed PRs. Related changes share one PR with follow-up summaries in
+the description. Private-goal runs, demos and invalid titles use a
+file-based subject. Invalid descriptions are omitted. Internal notes
+are separate from commit fields. Treat generated commit messages as
+public, just like the changes themselves.
+
 ## Keep goals out of the run log
 
 GitHub prints manual inputs in job setup logs before the first step runs.
