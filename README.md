@@ -9,7 +9,8 @@ jobs, coordinates edits on a run branch and optionally opens pull requests.
 1. Copy [the caller](examples/repocrew.yml) to
    `.github/workflows/repocrew.yml` in your repository. For reproducible
    builds, replace `@v1` with a reviewed release commit SHA.
-2. Add the `OPENAI_API_KEY` repository Actions secret for live Codex work.
+2. For live work add `OPENAI_API_KEY` and generate `REPOCREW_STATE_KEY`
+   as described below.
    Configure a trusted verification command in the caller, such as
    `verify: make test`. Include dependency setup as needed.
 3. Merge the caller into the default branch. Under **Actions → RepoCrew →
@@ -19,6 +20,36 @@ jobs, coordinates edits on a run branch and optionally opens pull requests.
 To test without a model key, set `mode: demo` under `with`. A demo writes
 sample files on a new run branch and never delivers PRs. The default live
 example uses `delivery: branch`. Adding the workflow does not start a run.
+
+## Upgrade to 1.2
+
+Replace the caller with the current example or remove `with.goal` and
+`with.max_spend_usd` and set `with.dispatch_inputs: true`. Keep both fields
+on the manual dispatch form. RepoCrew reads them from the event file during
+initialization. For other triggers, omit `dispatch_inputs` and pass
+`REPOCREW_GOAL` and `REPOCREW_BUDGET` as workflow secrets. A missing live
+budget stops the run before discovery.
+
+For live work, generate one independent random 32-byte key per calling
+repository. Run this once in the caller's checkout, then map
+`REPOCREW_STATE_KEY` as shown in the example. Avoid replacing it during a run.
+
+```sh
+openssl rand -hex 32 | gh secret set REPOCREW_STATE_KEY
+```
+
+This key encrypts the live task board so reports and delivery can read it
+without the OpenAI key. Rotating it makes old snapshots unreadable with
+the new key. Git stores the snapshots in a per-run notes ref, updated
+atomically with the work branch. Demo runs need neither key. Their synthetic
+board is public and omits the dispatch label.
+
+The workflow has no manual approval step. Only use repository secrets when
+you trust everyone with write access to the caller. Repository rules still
+apply to merges. GitHub may retain dispatch inputs. Never put credentials
+in a goal, verification command or issue. Treat generated code, file names,
+linked issues, logs and PRs as public. These changes do not erase old runs
+or Git history.
 
 ## Model presets
 
@@ -49,9 +80,8 @@ The model prices follow [standard API rates](https://developers.openai.com/api/d
 | Input | Default | Meaning |
 | --- | --- | --- |
 | preset | Balanced | Economy, Balanced or Quality |
-| goal | required | Goal for discovery or issue selection |
+| dispatch_inputs | false | Read goal and budget from the manual event |
 | workers | 3 | Concurrent jobs, 2–6 |
-| max_spend_usd | '20.00' | Estimated OpenAI text token budget shared by the team |
 | max_minutes | 60 | Worker deadline, 1–300 minutes |
 | max_tasks | 10 | Maximum tasks, 1–50 |
 | mode | codex | Choose codex or demo |
@@ -76,7 +106,7 @@ external target, pass `REPOCREW_TOKEN` as a secret. Use a fine-grained token
 limited to the target, with contents and pull requests read/write and
 issues read. Avoid bypass and workflow-edit permissions. Use only trusted
 repositories and manual triggers. Unreviewed code can run on workers.
-Goals and team notes appear in target branch history. Never include secrets.
+The public report omits budget and spend. Never include secrets in inputs.
 
 PR delivery groups changes by shared files. Peer review comments do not
 satisfy GitHub approvals. Auto-merge additionally requires protected CI

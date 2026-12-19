@@ -8,6 +8,7 @@ runs:
   using: composite
   steps:
     - name: Install RepoCrew
+      id: installer
       shell: bash
       run: |
         set -euo pipefail
@@ -22,13 +23,13 @@ runs:
         chmod +x repocrew
         ./repocrew --version
         echo "$dir" >> "$GITHUB_PATH"
-        echo "REPOCREW_CLI_HASH=$(sha256sum "$GITHUB_ACTION_PATH/cli/package-lock.json" | cut -d ' ' -f1)" >> "$GITHUB_ENV"
+        echo "cli_hash=$(sha256sum "$GITHUB_ACTION_PATH/cli/package-lock.json" | cut -d ' ' -f1)" >> "$GITHUB_OUTPUT"
     - name: Cache Codex packages
       if: inputs.codex == 'true'
       uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:
         path: ${{ runner.temp }}/repocrew-npm/_cacache
-        key: repocrew-cli-${{ runner.os }}-${{ runner.arch }}-${{ env.REPOCREW_CLI_HASH }}
+        key: repocrew-cli-${{ runner.os }}-${{ runner.arch }}-${{ steps.installer.outputs.cli_hash }}
     - name: Install Codex CLI
       if: inputs.codex == 'true'
       shell: bash

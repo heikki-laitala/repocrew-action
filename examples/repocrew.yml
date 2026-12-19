@@ -39,8 +39,7 @@ jobs:
     uses: heikki-laitala/repocrew-action/.github/workflows/run.yml@v1
     with:
       preset: ${{ inputs.preset }}
-      goal: ${{ inputs.goal }}
-      max_spend_usd: ${{ inputs.max_spend_usd }}
+      dispatch_inputs: true
       max_minutes: ${{ fromJSON(github.event.inputs.max_minutes) }}
       max_tasks: ${{ fromJSON(github.event.inputs.max_tasks) }}
       workers: ${{ fromJSON(github.event.inputs.workers) }}
@@ -49,4 +48,5 @@ jobs:
       # verify: make test
     secrets:
       REPOCREW_TOKEN: ${{ secrets.REPOCREW_TOKEN }}
+      REPOCREW_STATE_KEY: ${{ secrets.REPOCREW_STATE_KEY }}
       OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}

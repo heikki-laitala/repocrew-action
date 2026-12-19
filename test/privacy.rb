@@ -1,0 +1,56 @@
+# Run from the Action root with ruby test/privacy.rb.
+require 'yaml'
+require 'minitest/autorun'
+
+class WorkflowPrivacy < Minitest::Test
+  def load_yaml(path)
+    YAML.respond_to?(:unsafe_load_file) ? YAML.unsafe_load_file(path) : YAML.load_file(path)
+  end
+
+  def setup
+    @workflow = load_yaml('.github/workflows/run.yml')
+    @jobs = @workflow.fetch('jobs')
+  end
+
+  def test_no_global_run_details
+    assert_empty @workflow.fetch('env', {})
+    refute_match(/inputs\.(goal|max_spend_usd)\b/, File.read('.github/workflows/run.yml'))
+    refute_includes File.read('action.yml'), 'GITHUB_ENV'
+  end
+
+  def test_scope_and_automation
+    steps = @jobs.values.flat_map { |job| job.fetch('steps') }
+    assert_equal ['repocrew start','repocrew work'], steps.select{|s| s.to_s.include?('OPENAI_API_KEY')}.map{|s| s['run']}
+    steps.each do |s|
+      next unless s.to_s.include?('OPENAI_API_KEY')
+      assert_includes s['if'].to_s, "inputs.mode == 'codex'"
+    end
+    verify = steps.find{|s| s['run'].to_s.include?('$VERIFY')}
+    refute_match(/TOKEN|KEY|GOAL|repocrew filter/,verify.to_s)
+    assert @jobs.values.none?{|j|j.key?('environment')}
+  end
+
+  def test_manual_example
+    job = load_yaml('examples/repocrew.yml')['jobs']['factory']
+    assert_equal true, job['with']['dispatch_inputs']
+    refute job['with'].key?('goal')
+    refute job['with'].key?('max_spend_usd')
+    assert job['secrets'].key?('REPOCREW_STATE_KEY')
+  end
+
+  def test_smoke_checks_private_history
+    smoke = File.read('.github/workflows/smoke.yml')
+    refute_includes smoke, 'marks task'
+    assert_includes smoke, 'ruby test/privacy.rb'
+    assert_includes smoke, 'privacy-canary'
+  end
+
+  def test_demo_has_no_credential_environment
+    @jobs.values.each do |job|
+      job['steps'].each do |step|
+        next if [job['if'],step['if']].join.include?("inputs.mode == 'codex'")
+        refute_match(/TOKEN|KEY|GOAL|BUDGET/, step.fetch('env',{}).keys.reject{|k| k=='HAS_TOKEN'}.join)
+      end
+    end
+  end
+end
