@@ -309,6 +309,7 @@ Inspection reads the latest 64 snapshots without running any old drafts.
 The baseline check always tests the currently selected revision.
 
 Reports log estimated spend and message counts, including zero. Debug
-output can also show issue numbers, filenames and line numbers. These
+output can also show issue numbers, Go source locations, failing test
+names and missing identifiers matched to the checkout or draft. These
 are public in a public repository. Live notes stay encrypted. Raw
 diagnostics, drafts and private messages are excluded from the report.
