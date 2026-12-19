@@ -271,6 +271,13 @@ configured offline check up to three times per session and use the output
 to repair the draft. RepoCrew independently validates submitted patches
 against the latest branch even if the worker skips the tool.
 
+Factory rejects a draft that removes a net 50 or more lines from a
+single recognized test file, even if the remaining tests pass. Workers
+receive the affected path and must retry from a clean checkout after a
+rejected submission. This heuristic can flag legitimate moves and misses
+smaller deletions and tests embedded in ordinary source files. Reviewers
+also check the diff against the base commit for weakened tests.
+
 Failed checks return bounded diagnostics and drafts up to 512 KiB to the
 next attempt through encrypted state. In a team, a failed coding check
 requests help and routes the repair to another worker when retries remain.
