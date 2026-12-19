@@ -135,10 +135,15 @@ jobs:
           TARGET: ${{ inputs.target || github.repository }}
           MODE: ${{ inputs.mode }}
           DELIVERY: ${{ inputs.delivery }}
+          NO_CHECK: ${{ inputs.strategy == 'factory' && !inputs.auto_detect && inputs.worker_check == '' && inputs.verify == '' }}
           HAS_TOKEN: ${{ secrets.REPOCREW_TOKEN != '' }}
         run: |
           [[ "$TARGET" =~ ^[a-zA-Z0-9_.-]+/[a-zA-Z0-9_.-]+$ ]] || exit 1
           case "$MODE" in demo|codex|preflight) ;; *) exit 1 ;; esac
+          if [[ "$MODE" == codex && "$DELIVERY" != branch && "$NO_CHECK" == true ]]; then
+            echo "::error::Factory PRs require a worker check or verify command."
+            exit 1
+          fi
           case "$DELIVERY" in branch|pull-requests|auto-merge) ;; *) exit 1 ;; esac
           if [[ "$TARGET" != "$GITHUB_REPOSITORY" || ( "$DELIVERY" != branch && "$MODE" == codex ) ]]; then
             [[ "$HAS_TOKEN" == true ]] || { echo "Configure REPOCREW_TOKEN"; exit 1; }
@@ -170,7 +175,7 @@ jobs:
       - &build_checks
         id: checks
         name: Build isolated worker check image
-        if: inputs.mode != 'demo' && inputs.strategy == 'factory' && (inputs.auto_detect || inputs.worker_dockerfile != '' || inputs.worker_check != '') && (github.job != 'report' || inputs.verify == '')
+        if: inputs.mode != 'demo' && inputs.strategy == 'factory' && (inputs.auto_detect || inputs.worker_dockerfile != '' || inputs.worker_check != '')
         env:
           DOCKERFILE: ${{ inputs.worker_dockerfile }}
           CHECK: ${{ inputs.worker_check }}
@@ -198,6 +203,7 @@ jobs:
         run: repocrew start
         env:
           MODE: demo
+          TASK_BRANCHES: 'true'
           STRATEGY: ${{ inputs.strategy }}
           DIRECTION: ${{ inputs.direction }}
           PATIENCE: ${{ inputs.patience }}
@@ -246,9 +252,9 @@ jobs:
         env:
           MODE: demo
           WORKER: ${{ matrix.worker }}
-      - &pin_checks
+      -
         name: Pin worker build context to the preflight revision
-        if: inputs.mode == 'codex' && inputs.strategy == 'factory' && (inputs.auto_detect || inputs.worker_check != '') && (github.job != 'report' || inputs.verify == '')
+        if: inputs.mode == 'codex' && inputs.strategy == 'factory' && (inputs.auto_detect || inputs.worker_check != '')
         env:
           BASE: ${{ needs.initialize.outputs.base }}
         run: git checkout --quiet --detach "$BASE"
@@ -266,6 +272,8 @@ jobs:
 
   report:
     outputs:
+      tasks: ${{ steps.report.outputs.tasks || steps.demo.outputs.tasks }}
+      incomplete: ${{ steps.report.outputs.incomplete || steps.demo.outputs.incomplete }}
       snapshot: ${{ steps.report.outputs.snapshot }}
       tip: ${{ steps.report.outputs.tip || steps.demo.outputs.tip }}
     needs: [initialize, workers]
@@ -279,13 +287,11 @@ jobs:
       - &engine
         uses: ./installer
       - *target
-      - *pin_checks
-      - *build_checks
       - id: demo
         if: inputs.mode == 'demo'
         env:
           MODE: demo
-          PREPARE_VERIFY: ${{ inputs.verify != '' }}
+          PREPARE_VERIFY: ${{ inputs.strategy == 'hill-climb' && inputs.verify != '' }}
         run: &report |
           repocrew report
           [[ "$PREPARE_VERIFY" == true ]] || exit 0
@@ -300,18 +306,11 @@ jobs:
         env:
           MODE: codex
           DEBUG_CHECKS: ${{ inputs.debug }}
-          PREPARE_VERIFY: ${{ inputs.verify != '' }}
+          PREPARE_VERIFY: ${{ inputs.strategy == 'hill-climb' && inputs.verify != '' }}
           REPOCREW_STATE_KEY: ${{ secrets.REPOCREW_STATE_KEY }}
         run: *report
-      - name: Verify combined reviewed changes offline
-        if: steps.checks.outcome == 'success'
-        run: repocrew verify-tree
-        env:
-          WORKER_IMAGE: ${{ steps.checks.outputs.image }}
-          WORKER_CHECK: ${{ inputs.worker_check || steps.checks.outputs.check }}
-          DEBUG_CHECKS: ${{ inputs.debug }}
       - name: Verify combined reviewed changes
-        if: inputs.verify != ''
+        if: inputs.strategy == 'hill-climb' && inputs.verify != ''
         env:
           VERIFY: ${{ inputs.verify }}
         run: |
@@ -321,7 +320,7 @@ jobs:
   deliver:
     needs: [initialize, workers, report]
     if: >-
-      always() && !cancelled() && inputs.mode == 'codex' &&
+      always() && !cancelled() && inputs.mode == 'codex' && inputs.strategy == 'hill-climb' &&
       (inputs.delivery == 'pull-requests' || inputs.delivery == 'auto-merge') &&
       needs.initialize.result == 'success' && needs.workers.result == 'success' &&
       needs.report.result == 'success'
@@ -342,3 +341,41 @@ jobs:
           BASE: ${{ needs.initialize.outputs.base }}
           TIP: ${{ needs.report.outputs.tip }}
           SNAPSHOT: ${{ needs.report.outputs.snapshot }}
+
+  tasks:
+    needs: [initialize, report]
+    if: >-
+      !cancelled() && needs.report.result == 'success' &&
+      needs.report.outputs.tasks != '' && needs.report.outputs.tasks != '[]'
+    strategy:
+      fail-fast: false
+      matrix:
+        task: ${{ fromJSON(needs.report.outputs.tasks) }}
+    uses: ./.github/workflows/task.yml
+    with:
+      task_id: ${{ matrix.task.ID }}
+      task_tip: ${{ matrix.task.Tip }}
+      base: ${{ needs.initialize.outputs.base }}
+      tip: ${{ needs.report.outputs.tip }}
+      snapshot: ${{ needs.report.outputs.snapshot }}
+      mode: ${{ inputs.mode }}
+      target: ${{ inputs.target }}
+      delivery: ${{ inputs.delivery }}
+      auto_detect: ${{ inputs.auto_detect }}
+      worker_check: ${{ inputs.worker_check }}
+      worker_dockerfile: ${{ inputs.worker_dockerfile }}
+      verify: ${{ inputs.verify }}
+      debug: ${{ inputs.debug }}
+    secrets:
+      REPOCREW_TOKEN: ${{ secrets.REPOCREW_TOKEN }}
+      REPOCREW_STATE_KEY: ${{ secrets.REPOCREW_STATE_KEY }}
+
+  incomplete:
+    needs: [report, tasks]
+    if: "!cancelled() && needs.report.outputs.incomplete == 'true'"
+    runs-on: ubuntu-latest
+    steps:
+      - working-directory: .
+        run: |
+          echo "::error::Some tasks did not complete peer review. See the run summary."
+          exit 1

@@ -32,7 +32,7 @@ class WorkflowPrivacy < Minitest::Test
   end
 
   def test_scope_and_automation
-    steps = @jobs.values.flat_map { |job| job.fetch('steps') }
+    steps = @jobs.values.flat_map { |job| job.fetch('steps', []) }
     assert_equal ['repocrew start','repocrew work'], steps.select{|s| s.fetch('env', {}).values.include?('${{ secrets.OPENAI_API_KEY }}')}.map{|s| s['run']}
     steps.each do |s|
       next unless s.to_s.include?('OPENAI_API_KEY')
@@ -99,7 +99,7 @@ class WorkflowPrivacy < Minitest::Test
 
   def test_demo_has_no_credential_environment
     @jobs.values.each do |job|
-      job['steps'].each do |step|
+      job.fetch('steps', []).each do |step|
         if step['run']=='repocrew diagnose'
           assert_includes step['if'], "inputs.mode == 'preflight'"
           assert_equal ['REPOCREW_STATE_KEY'],step['env'].keys.grep(/TOKEN|KEY|GOAL|BUDGET/)
@@ -129,7 +129,7 @@ class WorkflowPrivacy
   def test_auto_check
     inputs = (@workflow['on'] || @workflow[true])['workflow_call']['inputs']
     assert_equal true, inputs.fetch('auto_detect')['default']
-    %w[initialize workers report].each do |name|
+    %w[initialize workers].each do |name|
       steps = @jobs[name]['steps']
       build = steps.find { |s| s['id']=='checks' }
       assert_includes build.fetch('run'), 'repocrew detect'
@@ -139,5 +139,32 @@ class WorkflowPrivacy
       next if name=='initialize'
       assert steps[0...steps.index(build)].any? { |s| s.dig('env','BASE').to_s.include?('needs.initialize.outputs.base') }
     end
+  end
+end
+
+class WorkflowPrivacy
+  def test_independent_tasks
+    jobs = load_yaml('.github/workflows/run.yml')['jobs']
+    job = jobs.fetch('tasks')
+    assert_equal false, job.dig('strategy','fail-fast')
+    assert_includes job['if'], '!cancelled()'
+    refute_includes job['if'], 'workers.result'
+    assert_includes job.dig('strategy','matrix','task'), 'needs.report.outputs.tasks'
+    nested = load_yaml(job['uses'])['jobs']
+    assert_equal 'read', nested['verify']['permissions']['contents']
+    assert_equal 'verify', nested['deliver']['needs']
+    assert_equal '${{ inputs.task_tip }}', nested['deliver']['steps'].last['env']['TASK_TIP']
+    refute_match(/STATE_KEY|OPENAI_API_KEY/,nested['verify'].to_s)
+    steps = nested['verify']['steps']
+    checkout = steps.find { |step| step.dig('with', 'path') == 'project' }
+    assert_equal false, checkout.dig('with','persist-credentials')
+    assert_equal '${{ inputs.task_tip }}', checkout.dig('with','ref')
+    build = steps.find { |step| step['id'] == 'checks' }
+    assert_includes build['run'], 'git archive "$BASE"'
+    assert_includes build['run'], 'repocrew detect'
+    assert steps.any? { |step| step['run'] == 'repocrew verify-tree' }
+    assert steps.any? { |step| step.dig('env','VERIFY') == '${{ inputs.verify }}' }
+    assert_includes nested['deliver']['if'], "inputs.mode == 'codex'"
+    assert_includes jobs['incomplete']['if'], 'needs.report.outputs.incomplete'
   end
 end

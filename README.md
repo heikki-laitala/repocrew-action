@@ -2,7 +2,7 @@
 
 Give workers a coding goal and choose a team size, spending estimate and
 time limit. The reusable workflow launches independent GitHub Actions
-jobs, coordinates edits on a run branch and optionally opens pull requests.
+jobs, coordinates edits on task branches and optionally opens pull requests.
 
 ## Install
 
@@ -17,8 +17,27 @@ jobs, coordinates edits on a run branch and optionally opens pull requests.
    test coverage of the CLI”. Choose two to six workers.
 
 Choose `preflight` to validate the project or `demo` to simulate a team. A demo writes
-sample files on a new run branch and never delivers PRs. The live
+sample files on new task branches and never delivers PRs. The live
 example uses `delivery: branch`. Adding the workflow does not start a run.
+
+## Factory task branches
+
+Since v1.10, the Factory workflow keeps the run branch at the starting commit.
+Each task with edits has its own branch named `factory/<run>-<attempt>-task-<number>`.
+The Actions summary lists these branches. A handoff continues on the same
+task branch. Two tasks can edit the same file independently. Their PRs may
+still conflict when merged. Hill Climb continues to use one branch.
+
+After the workers finish, each peer-approved revision runs its own verification
+job. PR delivery requires a worker check or a trusted `verify` command.
+A separate job rechecks the review snapshot and branch revision before
+opening the PR. A worker or task failure leaves the run red while eligible
+tasks can still ship. Cancelling the run stops pending delivery.
+
+Reviewers select a public reason such as missing requirements or insufficient
+tests. Detailed feedback stays in encrypted live state. Command failures
+show the operation and exit code when available, without command arguments
+or raw diagnostics.
 
 ## Commit messages
 
@@ -180,8 +199,7 @@ The model prices follow [standard API rates](https://developers.openai.com/api/d
 
 Workers can hand off partial work to a fresh session. They can also
 suggest a change to another worker, who must implement it or explain a
-decline before review finishes. An incomplete task blocks delivery of
-other tasks touching the same files. Inspect the returned `branch` output
+decline before review finishes. Pending suggestions block delivery of that task. Inspect the returned `branch` output
 and Actions summary. Run branches remain in the target after a run.
 
 Issue counts select recent unassigned open issues across labels. Broader
@@ -197,7 +215,7 @@ issues read. Avoid bypass and workflow-edit permissions. Use only trusted
 repositories and manual triggers. Unreviewed code can run on workers.
 The report shows estimated spend and omits the configured cap. Never include secrets in inputs.
 
-PR delivery groups changes by shared files. Peer review comments do not
+Peer review comments do not
 satisfy GitHub approvals. Auto-merge additionally requires protected CI
 checks and repository auto-merge. The workflow requests auto-merge on the
 verified head and leaves GitHub to enforce the remaining requirements.
@@ -234,7 +252,7 @@ automatic detection. Run **Preflight** first to see the selected commands
 in the Actions summary and confirm they pass without paying for a model.
 RepoCrew checks the root of the base commit and builds dependencies before
 starting workers. It runs the checks offline on the baseline, drafts,
-submitted patches and combined result. A trusted `verify` command overrides
+submitted patches and each reviewed task. A trusted `verify` command overrides
 only the final check. Demo and Hill Climb skip detection.
 
 | Root files | Default checks |
@@ -298,7 +316,7 @@ next attempt through encrypted state. In a team, a failed coding check
 requests help and routes the repair to another worker when retries remain.
 Repeated failures raise a blocker. If the identical draft fails again,
 the next attempt starts clean with diagnostics. Independent tasks may
-finish after a task fails, but a failed task blocks delivery. Public reports omit raw check output.
+finish and ship after another task fails. Public reports omit raw check output.
 
 ## Factory retries and handoffs
 
@@ -359,7 +377,7 @@ this routing does not provide separate encryption for each recipient.
 | `read_messages` | Read up to eight incoming messages after a given ID. |
 | `share_finding` | Record a verified fact or an approach that failed. |
 | `request_help` | Ask the team a question. Workers can reply directly. |
-| `claim_files` | Announce up to eight paths and flag an existing claim. |
+| `claim_files` | Announce up to eight paths to peers. |
 | `report_blocker` | Tell peers what is blocking progress. |
 
 Sessions start with up to eight recent incoming messages. Between model
@@ -367,8 +385,7 @@ calls, workers check for new messages at most once every ten seconds.
 Explicit inbox reads fetch the latest state. Messages do not interrupt
 running commands, start new sessions or guarantee a reply. Claims expire
 after ten minutes or at the run deadline, whichever comes first. Factory
-releases claims when an assignment finishes or expires and rejects patches
-touching a path actively claimed by a peer. Hill Climb claims are advisory.
+releases claims when an assignment finishes or expires. Claims are advisory.
 
 Each worker can publish 20 posts per run. Each session can call the communication tools
 12 times, including inbox reads. Text is limited to 600 characters. Repeat

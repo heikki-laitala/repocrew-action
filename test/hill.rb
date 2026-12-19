@@ -13,7 +13,7 @@ class HillWorkflow < Minitest::Test
     assert_equal 'minimize', inputs.dig('direction', 'default')
     assert_equal 3, inputs.dig('patience', 'default')
     w['jobs'].each_value do |job|
-      job['steps'].each do |step|
+      job.fetch('steps', []).each do |step|
         env = step.fetch('env', {})
         if step['run'] == 'repocrew start'
           %w[strategy direction patience].each { |k| assert_includes env.fetch(k.upcase), "inputs."+k }

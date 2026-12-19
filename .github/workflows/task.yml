@@ -1,0 +1,152 @@
+name: Verify and deliver one Factory task
+on:
+  workflow_call:
+    inputs:
+      task_id:
+        type: number
+        required: true
+      task_tip:
+        type: string
+        required: true
+      base:
+        type: string
+        required: true
+      tip:
+        type: string
+        required: true
+      snapshot:
+        type: string
+        required: true
+      mode:
+        type: string
+        required: true
+      target:
+        type: string
+        required: true
+      delivery:
+        type: string
+        required: true
+      auto_detect:
+        type: boolean
+        required: true
+      worker_check:
+        type: string
+        required: true
+      worker_dockerfile:
+        type: string
+        required: true
+      verify:
+        type: string
+        required: true
+      debug:
+        type: boolean
+        required: true
+    secrets:
+      REPOCREW_TOKEN:
+        required: false
+      REPOCREW_STATE_KEY:
+        required: false
+
+defaults:
+  run:
+    working-directory: project
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    permissions:
+      contents: read
+    steps:
+      - &installer
+        name: Fetch installer at the reusable workflow revision
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: heikki-laitala/repocrew-action
+          ref: ${{ job.workflow_sha }}
+          path: installer
+          persist-credentials: false
+      - &engine
+        uses: ./installer
+      -
+        name: Check out target
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: ${{ inputs.target || github.repository }}
+          token: ${{ inputs.target && secrets.REPOCREW_TOKEN || github.token }}
+          ref: ${{ inputs.task_tip }}
+          persist-credentials: false
+          path: project
+          fetch-depth: 0
+      - name: Confirm reviewed revision
+        env:
+          SHA: ${{ inputs.task_tip }}
+          BASE: ${{ inputs.base }}
+        run: |
+          test "$(git rev-parse HEAD)" = "$SHA"
+          git merge-base --is-ancestor "$BASE" HEAD
+          git remote remove origin
+      -
+        id: checks
+        name: Build isolated worker check image
+        if: inputs.mode != 'demo' && inputs.verify == '' && (inputs.auto_detect || inputs.worker_dockerfile != '' || inputs.worker_check != '')
+        env:
+          BASE: ${{ inputs.base }}
+          DOCKERFILE: ${{ inputs.worker_dockerfile }}
+          CHECK: ${{ inputs.worker_check }}
+        run: |
+          set -euo pipefail
+          context=$(mktemp -d)
+          git archive "$BASE" | tar -xf - -C "$context"
+          if [[ -z "$DOCKERFILE" && -z "$CHECK" ]]; then
+            DOCKERFILE=$(repocrew detect "$context")
+          elif [[ -z "$DOCKERFILE" || -z "$CHECK" ]]; then
+            echo "::error::Set both worker_dockerfile and worker_check"
+            exit 1
+          fi
+          docker build --iidfile "$RUNNER_TEMP/check-image" -f - "$context" <<< "$DOCKERFILE"
+          echo "image=$(cat "$RUNNER_TEMP/check-image")" >> "$GITHUB_OUTPUT"
+      - name: Verify reviewed changes offline
+        if: steps.checks.outcome == 'success'
+        run: repocrew verify-tree
+        env:
+          WORKER_IMAGE: ${{ steps.checks.outputs.image }}
+          WORKER_CHECK: ${{ inputs.worker_check || steps.checks.outputs.check }}
+          DEBUG_CHECKS: ${{ inputs.debug }}
+      - name: Verify reviewed changes
+        if: inputs.verify != ''
+        env:
+          VERIFY: ${{ inputs.verify }}
+        run: bash -eo pipefail -c "$VERIFY"
+
+  deliver:
+    needs: verify
+    if: inputs.mode == 'codex' && (inputs.delivery == 'pull-requests' || inputs.delivery == 'auto-merge')
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - *installer
+      - *engine
+      -
+        name: Check out target
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: ${{ inputs.target || github.repository }}
+          token: ${{ inputs.target && secrets.REPOCREW_TOKEN || github.token }}
+          path: project
+          fetch-depth: 0
+      - name: Publish reviewed changes
+        run: repocrew deliver
+        env:
+          GH_TOKEN: ${{ secrets.REPOCREW_TOKEN }}
+          MODE: codex
+          TARGET: ${{ inputs.target || github.repository }}
+          DELIVERY: ${{ inputs.delivery }}
+          REPOCREW_STATE_KEY: ${{ secrets.REPOCREW_STATE_KEY }}
+          BASE: ${{ inputs.base }}
+          TIP: ${{ inputs.tip }}
+          SNAPSHOT: ${{ inputs.snapshot }}
+          TASK_ID: ${{ inputs.task_id }}
+          TASK_TIP: ${{ inputs.task_tip }}
