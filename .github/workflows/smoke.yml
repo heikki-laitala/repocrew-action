@@ -23,6 +23,8 @@ jobs:
       - uses: ./
         with:
           codex: 'true'
+      - name: Check TypeScript detection and offline failure reporting
+        run: bash test/typescript.sh
       - name: Exercise handoff and review in disposable clones
         env:
           PRESET: ${{ inputs.preset }}

@@ -124,3 +124,20 @@ class WorkflowPrivacy < Minitest::Test
     end
   end
 end
+
+class WorkflowPrivacy
+  def test_auto_check
+    inputs = (@workflow['on'] || @workflow[true])['workflow_call']['inputs']
+    assert_equal true, inputs.fetch('auto_detect')['default']
+    %w[initialize workers report].each do |name|
+      steps = @jobs[name]['steps']
+      build = steps.find { |s| s['id']=='checks' }
+      assert_includes build.fetch('run'), 'repocrew detect'
+      assert_includes build.fetch('run'), '[[ -z "$DOCKERFILE" && -z "$CHECK" ]]'
+      assert_includes build['if'], 'inputs.auto_detect'
+      assert steps.any? { |s| s.dig('env','WORKER_CHECK').to_s.include?('steps.checks.outputs.check') }
+      next if name=='initialize'
+      assert steps[0...steps.index(build)].any? { |s| s.dig('env','BASE').to_s.include?('needs.initialize.outputs.base') }
+    end
+  end
+end

@@ -55,6 +55,9 @@ on:
       debug_run:
         type: string
         default: ''
+      auto_detect:
+        type: boolean
+        default: true
       worker_dockerfile:
         type: string
         default: ''
@@ -146,14 +149,14 @@ jobs:
           FACTORY: ${{ inputs.strategy == 'factory' }}
           DEBUG_CHECKS: ${{ inputs.debug }}
           DEBUG_RUN: ${{ inputs.debug_run }}
-          HAS_CHECK: ${{ inputs.worker_check != '' && inputs.worker_dockerfile != '' }}
+          HAS_CHECK: ${{ inputs.auto_detect || (inputs.worker_check != '' && inputs.worker_dockerfile != '') }}
         run: |
           if [[ -n "$DEBUG_RUN" && ( "$REQUEST_MODE" != preflight || "$DEBUG_CHECKS" != true ) ]]; then
             echo "::error::Use debug_run only with preflight mode and debug enabled."
             exit 1
           fi
           if [[ "$REQUEST_MODE" == preflight && ( "$FACTORY" != true || "$HAS_CHECK" != true ) ]]; then
-            echo "::error::Preflight requires Factory with a worker image and check."
+            echo "::error::Preflight requires Factory with auto detection or a worker image and check."
             exit 1
           fi
       - name: Inspect previous worker checks
@@ -167,15 +170,20 @@ jobs:
       - &build_checks
         id: checks
         name: Build isolated worker check image
-        if: inputs.mode != 'demo' && inputs.strategy == 'factory' && (inputs.worker_dockerfile != '' || inputs.worker_check != '')
+        if: inputs.mode != 'demo' && inputs.strategy == 'factory' && (inputs.auto_detect || inputs.worker_dockerfile != '' || inputs.worker_check != '') && (github.job != 'report' || inputs.verify == '')
         env:
           DOCKERFILE: ${{ inputs.worker_dockerfile }}
           CHECK: ${{ inputs.worker_check }}
         run: |
           set -euo pipefail
-          [[ -n "$DOCKERFILE" && -n "$CHECK" ]] || { echo "::error::Set both worker_dockerfile and worker_check"; exit 1; }
           context=$(mktemp -d)
           git archive HEAD | tar -xf - -C "$context"
+          if [[ -z "$DOCKERFILE" && -z "$CHECK" ]]; then
+            DOCKERFILE=$(repocrew detect "$context")
+          elif [[ -z "$DOCKERFILE" || -z "$CHECK" ]]; then
+            echo "::error::Set both worker_dockerfile and worker_check"
+            exit 1
+          fi
           docker build --iidfile "$RUNNER_TEMP/check-image" -f - "$context" <<< "$DOCKERFILE"
           echo "image=$(cat "$RUNNER_TEMP/check-image")" >> "$GITHUB_OUTPUT"
       - name: Validate unchanged checkout before planning
@@ -183,7 +191,7 @@ jobs:
         run: repocrew preflight
         env:
           WORKER_IMAGE: ${{ steps.checks.outputs.image }}
-          WORKER_CHECK: ${{ inputs.worker_check }}
+          WORKER_CHECK: ${{ inputs.worker_check || steps.checks.outputs.check }}
           DEBUG_CHECKS: ${{ inputs.debug }}
       - id: demo
         if: inputs.mode == 'demo'
@@ -238,8 +246,9 @@ jobs:
         env:
           MODE: demo
           WORKER: ${{ matrix.worker }}
-      - name: Pin worker build context to the preflight revision
-        if: inputs.mode == 'codex' && inputs.strategy == 'factory' && inputs.worker_check != ''
+      - &pin_checks
+        name: Pin worker build context to the preflight revision
+        if: inputs.mode == 'codex' && inputs.strategy == 'factory' && (inputs.auto_detect || inputs.worker_check != '') && (github.job != 'report' || inputs.verify == '')
         env:
           BASE: ${{ needs.initialize.outputs.base }}
         run: git checkout --quiet --detach "$BASE"
@@ -250,7 +259,7 @@ jobs:
           MODE: codex
           WORKER_IMAGE: ${{ steps.checks.outputs.image }}
           DEBUG_CHECKS: ${{ inputs.debug }}
-          WORKER_CHECK: ${{ inputs.strategy == 'factory' && inputs.worker_check || '' }}
+          WORKER_CHECK: ${{ inputs.strategy == 'factory' && (inputs.worker_check || steps.checks.outputs.check) || '' }}
           WORKER: ${{ matrix.worker }}
           REPOCREW_STATE_KEY: ${{ secrets.REPOCREW_STATE_KEY }}
           CODEX_API_KEY: ${{ secrets.OPENAI_API_KEY }}
@@ -270,6 +279,8 @@ jobs:
       - &engine
         uses: ./installer
       - *target
+      - *pin_checks
+      - *build_checks
       - id: demo
         if: inputs.mode == 'demo'
         env:
@@ -292,6 +303,13 @@ jobs:
           PREPARE_VERIFY: ${{ inputs.verify != '' }}
           REPOCREW_STATE_KEY: ${{ secrets.REPOCREW_STATE_KEY }}
         run: *report
+      - name: Verify combined reviewed changes offline
+        if: steps.checks.outcome == 'success'
+        run: repocrew verify-tree
+        env:
+          WORKER_IMAGE: ${{ steps.checks.outputs.image }}
+          WORKER_CHECK: ${{ inputs.worker_check || steps.checks.outputs.check }}
+          DEBUG_CHECKS: ${{ inputs.debug }}
       - name: Verify combined reviewed changes
         if: inputs.verify != ''
         env:

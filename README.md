@@ -11,14 +11,13 @@ jobs, coordinates edits on a run branch and optionally opens pull requests.
    builds, replace `@v1` with a reviewed release commit SHA.
 2. For live work add `OPENAI_API_KEY` and generate `REPOCREW_STATE_KEY`
    as described below.
-   Configure a trusted verification command in the caller, such as
-   `verify: make test`. Include dependency setup as needed.
+   Factory detects checks automatically for supported projects.
 3. Merge the caller into the default branch. Under **Actions → RepoCrew Factory →
    Run workflow**, enter a goal such as “Fix two open issues” or “Improve
    test coverage of the CLI”. Choose two to six workers.
 
-To test without a model key, set `mode: demo` under `with`. A demo writes
-sample files on a new run branch and never delivers PRs. The default live
+Choose `preflight` to validate the project or `demo` to simulate a team. A demo writes
+sample files on a new run branch and never delivers PRs. The live
 example uses `delivery: branch`. Adding the workflow does not start a run.
 
 ## Keep goals out of the run log
@@ -213,7 +212,50 @@ Open the run in the calling repository's Actions tab and choose
 Stopping a run cannot undo charges for submitted requests, pushes, or
 merges. Disable pending auto-merge separately on any already published PR.
 
-## Factory worker checks
+## Automatic Factory checks
+
+Starting with v1.9, leave `worker_dockerfile` and `worker_check` unset for
+automatic detection. Run **Preflight** first to see the selected commands
+in the Actions summary and confirm they pass without paying for a model.
+RepoCrew checks the root of the base commit and builds dependencies before
+starting workers. It runs the checks offline on the baseline, drafts,
+submitted patches and combined result. A trusted `verify` command overrides
+only the final check. Demo and Hill Climb skip detection.
+
+| Root files | Default checks |
+| --- | --- |
+| `package.json` and `package-lock.json` | Node 22 and npm |
+| `package.json` and `pnpm-lock.yaml` | Node 22 and pnpm (declared version or v10) |
+| `go.mod` | Go 1.27 build, vet and test |
+| `pyproject.toml` | Python 3.13 compileall, Ruff and pytest |
+| `Cargo.toml` and `Cargo.lock` | Rust build, test and Clippy |
+| `pom.xml` | Maven verify with JDK 21 |
+
+RepoCrew asks workers to read the target's applicable `AGENTS.md` files,
+inspect CI and build scripts, follow project conventions and record test
+evidence or blocked checks for review. These are instructions to the model.
+Only the configured checks automatically block a failing patch.
+
+For Go, Node, Python and Rust, matching literal `build`, `lint` and `test`
+targets in a root Makefile take priority over the defaults. Node also
+recognizes `make typecheck`. Detection reads target names without evaluating
+recipes. Use custom inputs for generated targets or additional tools.
+RepoCrew never turns arbitrary Markdown instructions into shell commands.
+
+For Node projects, RepoCrew runs available `typecheck`, `type-check`, `lint`,
+`test` and `build` scripts. A root `tsconfig.json` without a typecheck
+script adds `tsc --noEmit` using the project's TypeScript dependency.
+Dependency installation skips lifecycle scripts. Dependencies come from
+the original revision, so changes requiring new packages need a custom check.
+
+Use only trusted repositories. Image builds have network access and can
+run project build logic. For workspaces, multiple root projects, unsupported
+tools or different runtime versions, set both worker inputs explicitly.
+Ambiguous or unsupported detection stops before planning. To intentionally
+run without worker checks, set `auto_detect: false` and omit both inputs.
+A partial override always fails for live Factory runs.
+
+## Custom Factory checks
 
 Set both `worker_dockerfile` and `worker_check` in the trusted caller to
 test each proposed patch before sharing it. Each live Factory worker builds
@@ -308,12 +350,12 @@ and workers build from the same commit using the same Dockerfile and
 offline test command. Pin images and dependencies for reproducibility.
 A baseline failure blocks planning. The final integration check is separate.
 
-Set `mode: preflight` to run only this check. It requires both
-`worker_dockerfile` and `worker_check`. It does not start a team,
+Set `mode: preflight` to run only this check. It uses automatic detection
+or your explicit worker settings. It does not start a team,
 create a branch or require an OpenAI key. Runner time still applies.
 
-Set `debug: true` to include recognized error categories and tracked Go
-source locations in the log. For a previous live run, use preflight mode,
+Set `debug: true` to include recognized error categories and TypeScript error
+codes and positions, and tracked Go source locations in the log. For a previous live run, use preflight mode,
 enable debug and supply `debug_run` as a numeric run ID or
 `RUN_ID-ATTEMPT`. The attempt defaults to 1. Pass the original
 `REPOCREW_STATE_KEY` for that step. Keep the run branch and notes.

@@ -3,8 +3,15 @@ on:
   workflow_dispatch:
     inputs:
       goal:
+        default: Check repository setup
         description: Coding goal (visible in run logs)
         type: string
+        required: true
+      mode:
+        description: Preflight checks the project without API charges. Codex spends API credits.
+        type: choice
+        options: [preflight, demo, codex]
+        default: preflight
         required: true
       workers:
         type: number
@@ -39,15 +46,16 @@ jobs:
     uses: heikki-laitala/repocrew-action/.github/workflows/run.yml@v1
     with:
       strategy: factory
+      mode: ${{ inputs.mode }}
       preset: ${{ inputs.preset }}
       dispatch_inputs: true
       max_minutes: ${{ fromJSON(github.event.inputs.max_minutes) }}
       max_tasks: ${{ fromJSON(github.event.inputs.max_tasks) }}
       workers: ${{ fromJSON(github.event.inputs.workers) }}
       delivery: branch
-      # Set verify to a trusted command from your repository's CI.
+      # Optional override for final integration checks.
       # verify: make test
     secrets:
-      REPOCREW_TOKEN: ${{ secrets.REPOCREW_TOKEN }}
-      REPOCREW_STATE_KEY: ${{ secrets.REPOCREW_STATE_KEY }}
-      OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+      REPOCREW_TOKEN: ${{ inputs.mode == 'codex' && secrets.REPOCREW_TOKEN || '' }}
+      REPOCREW_STATE_KEY: ${{ inputs.mode == 'codex' && secrets.REPOCREW_STATE_KEY || '' }}
+      OPENAI_API_KEY: ${{ inputs.mode == 'codex' && secrets.OPENAI_API_KEY || '' }}
