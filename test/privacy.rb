@@ -53,4 +53,17 @@ class WorkflowPrivacy < Minitest::Test
       end
     end
   end
+  def test_private_goals_never_enter_dispatch_metadata
+    public_job = load_yaml('examples/repocrew.yml')
+    fields = (public_job['on'] || public_job[true])['workflow_dispatch']['inputs']
+    %w[goal max_spend_usd].each { |k| assert_includes fields[k]['description'], 'visible' }
+    private_job = load_yaml('examples/private-goal.yml')
+    trigger = (private_job['on'] || private_job[true])['workflow_dispatch']
+    assert_empty (trigger || {}).fetch('inputs', {}).keys & %w[goal max_spend_usd]
+    job = private_job['jobs']['factory']
+    refute job['with'].fetch('dispatch_inputs', false)
+    %w[REPOCREW_GOAL REPOCREW_BUDGET REPOCREW_STATE_KEY OPENAI_API_KEY].each do |k|
+      assert_equal '${{ secrets.' + k + ' }}', job['secrets'][k]
+    end
+  end
 end

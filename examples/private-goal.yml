@@ -1,0 +1,44 @@
+name: RepoCrew (private goal)
+on:
+  workflow_dispatch:
+    inputs:
+      preset:
+        description: Model preset
+        type: choice
+        options: [Economy, Balanced, Quality]
+        default: Balanced
+        required: true
+      max_minutes:
+        description: Worker deadline in minutes (1-300)
+        type: number
+        default: 60
+      max_tasks:
+        description: Task limit (1-50)
+        type: number
+        default: 10
+      workers:
+        type: number
+        description: Workers (2 to 6)
+        default: 3
+        required: true
+
+permissions:
+  contents: write
+  issues: read
+
+jobs:
+  factory:
+    uses: heikki-laitala/repocrew-action/.github/workflows/run.yml@87f62d18d7826145e4629e5294b48530e33008d9 # v1.2.0
+    with:
+      preset: ${{ inputs.preset }}
+      max_minutes: ${{ fromJSON(github.event.inputs.max_minutes) }}
+      max_tasks: ${{ fromJSON(github.event.inputs.max_tasks) }}
+      workers: ${{ fromJSON(github.event.inputs.workers) }}
+      delivery: branch
+      # Set verify to a trusted command from your repository's CI.
+      # verify: make test
+    secrets:
+      REPOCREW_GOAL: ${{ secrets.REPOCREW_GOAL }}
+      REPOCREW_BUDGET: ${{ secrets.REPOCREW_BUDGET }}
+      REPOCREW_STATE_KEY: ${{ secrets.REPOCREW_STATE_KEY }}
+      OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}

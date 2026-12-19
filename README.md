@@ -21,6 +21,16 @@ To test without a model key, set `mode: demo` under `with`. A demo writes
 sample files on a new run branch and never delivers PRs. The default live
 example uses `delivery: branch`. Adding the workflow does not start a run.
 
+## Keep goals out of the run log
+
+GitHub prints manual inputs in job setup logs before the first step runs.
+The standard form is for public goals and budgets. For a private brief use
+[the private goal caller](examples/private-goal.yml). Set `REPOCREW_GOAL`
+and `REPOCREW_BUDGET` (for example `5.00`) as repository secrets in
+addition to the two live keys. This caller reads the stored values on each
+run without asking for approval. The goal is shared with the model.
+Generated changes can reveal the intent. Avoid sensitive data in the brief.
+
 ## Upgrade to 1.2
 
 Replace the caller with the current example or remove `with.goal` and

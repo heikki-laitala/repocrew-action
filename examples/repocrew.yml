@@ -9,7 +9,7 @@ on:
         default: Balanced
         required: true
       max_spend_usd:
-        description: OpenAI token budget in USD for the whole run
+        description: OpenAI token budget in USD (visible in run logs)
         type: string
         default: '20.00'
       max_minutes:
@@ -21,7 +21,7 @@ on:
         type: number
         default: 10
       goal:
-        description: Enter a goal, for example "Please fix two open issues"
+        description: Coding goal (visible in run logs)
         type: string
         required: true
       workers:
