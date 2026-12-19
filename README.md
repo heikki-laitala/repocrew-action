@@ -222,9 +222,20 @@ Install dependencies during that build. Checks run offline as UID 65534
 with a read-only root and a writable copy of the proposed tree in /tmp.
 Keep the final `verify` step for integration checks.
 
+With a worker check configured, Factory asks each coding worker to run
+`check_changes` before submitting. It snapshots local edits, including
+untracked files, without changing the Git index. The worker can run the
+configured offline check up to three times per session and use the output
+to repair the draft. RepoCrew independently validates submitted patches
+against the latest branch even if the worker skips the tool.
+
 Failed checks return bounded diagnostics and drafts up to 512 KiB to the
-next attempt through encrypted state. The existing three attempts per
-phase and run limits apply. Public reports omit check output.
+next attempt through encrypted state. In a team, a failed coding check
+requests help and routes the repair to another worker when retries remain.
+Repeated failures raise a blocker. If the identical draft fails again,
+the next attempt starts clean with diagnostics. Each phase still has three
+attempts. Independent tasks may finish after a task fails, but a failed
+task blocks delivery. Public reports omit raw check output.
 
 ## Following a run
 
@@ -274,10 +285,11 @@ Sessions start with up to eight recent incoming messages. Between model
 calls, workers check for new messages at most once every ten seconds.
 Explicit inbox reads fetch the latest state. Messages do not interrupt
 running commands, start new sessions or guarantee a reply. Claims expire
-after ten minutes or at the run deadline, whichever comes first. They
-are advisory. Normal patch validation and independent review still apply.
+after ten minutes or at the run deadline, whichever comes first. Factory
+releases claims when an assignment finishes or expires and rejects patches
+touching a path actively claimed by a peer. Hill Climb claims are advisory.
 
-Each worker can publish 20 posts per run. Each session can call the tools
+Each worker can publish 20 posts per run. Each session can call the communication tools
 12 times, including inbox reads. Text is limited to 600 characters. Repeat
 posts from the same worker to the same audience with the same type and
 content are suppressed. Message context counts toward model usage.
