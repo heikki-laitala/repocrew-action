@@ -13,7 +13,7 @@ jobs, coordinates edits on a run branch and optionally opens pull requests.
    as described below.
    Configure a trusted verification command in the caller, such as
    `verify: make test`. Include dependency setup as needed.
-3. Merge the caller into the default branch. Under **Actions → RepoCrew →
+3. Merge the caller into the default branch. Under **Actions → RepoCrew Factory →
    Run workflow**, enter a goal such as “Fix two open issues” or “Improve
    test coverage of the CLI”. Choose two to six workers.
 
@@ -63,7 +63,9 @@ or Git history.
 
 ## Hill climbing
 
-Choose `hill-climb` under **Strategy** to optimize one numeric metric.
+For a separate **RepoCrew Hill Climb** form, copy
+[the hill-climbing caller](examples/repocrew-hill.yml) into
+`.github/workflows/`. Use it to optimize one numeric metric.
 The default `factory` strategy still handles independent tasks. A hill
 climb uses the goal as an optimization brief, even if it mentions issues.
 
@@ -209,3 +211,16 @@ Open the run in the calling repository's Actions tab and choose
 **Cancel workflow**, or use `gh run cancel RUN_ID --repo OWNER/REPO`.
 Stopping a run cannot undo charges for submitted requests, pushes, or
 merges. Disable pending auto-merge separately on any already published PR.
+
+## Factory worker checks
+
+Set both `worker_dockerfile` and `worker_check` in the trusted caller to
+test each proposed patch before sharing it. Each live Factory worker builds
+the image once from the original checkout using the supplied Dockerfile.
+Install dependencies during that build. Checks run offline as UID 65534
+with a read-only root and a writable copy of the proposed tree in /tmp.
+Keep the final `verify` step for integration checks.
+
+Failed checks return bounded diagnostics and drafts up to 512 KiB to the
+next attempt through encrypted state. The existing three attempts per
+phase and run limits apply. Public reports omit check output.

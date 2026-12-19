@@ -49,6 +49,12 @@ on:
       mode:
         type: string
         default: codex
+      worker_dockerfile:
+        type: string
+        default: ''
+      worker_check:
+        type: string
+        default: ''
       verify:
         type: string
         default: ''
@@ -180,10 +186,25 @@ jobs:
         env:
           MODE: demo
           WORKER: ${{ matrix.worker }}
+      - id: checks
+        name: Build isolated worker check image
+        if: inputs.mode == 'codex' && inputs.strategy == 'factory' && (inputs.worker_dockerfile != '' || inputs.worker_check != '')
+        env:
+          DOCKERFILE: ${{ inputs.worker_dockerfile }}
+          CHECK: ${{ inputs.worker_check }}
+        run: |
+          set -euo pipefail
+          [[ -n "$DOCKERFILE" && -n "$CHECK" ]] || { echo "::error::Set both worker_dockerfile and worker_check"; exit 1; }
+          context=$(mktemp -d)
+          git archive HEAD | tar -xf - -C "$context"
+          docker build --iidfile "$RUNNER_TEMP/check-image" -f - "$context" <<< "$DOCKERFILE"
+          echo "image=$(cat "$RUNNER_TEMP/check-image")" >> "$GITHUB_OUTPUT"
       - if: inputs.mode == 'codex'
         run: repocrew work
         env:
           MODE: codex
+          WORKER_IMAGE: ${{ steps.checks.outputs.image }}
+          WORKER_CHECK: ${{ inputs.strategy == 'factory' && inputs.worker_check || '' }}
           WORKER: ${{ matrix.worker }}
           REPOCREW_STATE_KEY: ${{ secrets.REPOCREW_STATE_KEY }}
           CODEX_API_KEY: ${{ secrets.OPENAI_API_KEY }}

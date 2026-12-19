@@ -28,11 +28,10 @@ class HillWorkflow < Minitest::Test
   end
 
   def test_examples_keep_scoring_out_of_dispatch
-    %w[examples/repocrew.yml examples/private-goal.yml].each do |file|
+    %w[examples/repocrew-hill.yml examples/private-goal.yml].each do |file|
       w = read(file)
       fields = (w['on'] || w[true])['workflow_dispatch']['inputs']
-      assert_equal ['factory','hill-climb'], fields.dig('strategy','options')
-      assert_equal 'factory', fields.dig('strategy','default')
+      assert_nil fields['strategy'] if file.include?('hill')
       args = w['jobs']['factory']['with']
       %w[benchmark benchmark_image editable].each do |name|
         refute fields.key?(name)
@@ -40,6 +39,15 @@ class HillWorkflow < Minitest::Test
       end
       assert_includes args['patience'], 'fromJSON'
     end
+  end
+
+  def test_factory_inputs
+    w = read('examples/repocrew.yml')
+    fields = (w['on'] || w[true])['workflow_dispatch']['inputs']
+    assert_equal 'goal', fields.keys.first
+    assert_empty fields.keys & %w[direction patience strategy]
+    assert_equal 'factory', w.dig('jobs','factory','with','strategy')
+    assert_equal 'hill-climb', read('examples/repocrew-hill.yml').dig('jobs','factory','with','strategy')
   end
 
   def test_workers_do_not_wait_for_a_failed_evaluator

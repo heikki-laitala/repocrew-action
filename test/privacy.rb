@@ -43,6 +43,17 @@ class WorkflowPrivacy < Minitest::Test
     assert @jobs.values.none?{|j|j.key?('environment')}
   end
 
+  def test_worker_validation
+    steps = @jobs['workers']['steps']
+    build = steps.find { |s| s['id'] == 'checks' }
+    assert build
+    assert_includes build['run'], 'git archive HEAD'
+    refute_match(/TOKEN|KEY/, build.to_s)
+    assert_includes build['if'], "inputs.strategy == 'factory'"
+    assert_includes steps.last['env'].fetch('WORKER_IMAGE'), 'steps.checks.outputs.image'
+    assert_includes steps.last['env'].fetch('WORKER_CHECK'), 'inputs.worker_check'
+  end
+
   def test_manual_example
     job = load_yaml('examples/repocrew.yml')['jobs']['factory']
     assert_equal true, job['with']['dispatch_inputs']
