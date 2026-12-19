@@ -282,9 +282,26 @@ Failed checks return bounded diagnostics and drafts up to 512 KiB to the
 next attempt through encrypted state. In a team, a failed coding check
 requests help and routes the repair to another worker when retries remain.
 Repeated failures raise a blocker. If the identical draft fails again,
-the next attempt starts clean with diagnostics. Each phase still has three
-attempts. Independent tasks may finish after a task fails, but a failed
-task blocks delivery. Public reports omit raw check output.
+the next attempt starts clean with diagnostics. Independent tasks may
+finish after a task fails, but a failed task blocks delivery. Public reports omit raw check output.
+
+## Factory retries and handoffs
+
+Each task starts with three coding attempts. The first handoff that applies
+a patch adds one continuation. The first interrupted coding session or
+expired coding lease adds one replacement. Each review requesting changes
+adds one revision when another review is possible, up to two revisions.
+The maximum is seven coding sessions, three reviews and three replies per
+task. All sessions share the original run deadline and API spending limit.
+Extra attempts can increase actual spend within that estimate.
+
+A recoverable Codex exit or interrupted model connection releases the
+assignment and file claims immediately. A fresh session can pick up the
+task with its previous feedback. Unsubmitted edits from the interrupted
+session are discarded. If a runner disappears entirely, recovery still
+waits for the lease to expire. A handoff needs a different worker, and
+a verification-only handoff keeps the last editor ineligible for review.
+A final review rejection fails the task without another paid coding session.
 
 ## Following a run
 
