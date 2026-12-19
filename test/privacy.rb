@@ -43,6 +43,25 @@ class WorkflowPrivacy < Minitest::Test
     assert @jobs.values.none?{|j|j.key?('environment')}
   end
 
+  def test_preflight
+    init = @jobs['initialize']['steps']
+    build = init.find { |s| s['id']=='checks' }
+    assert build
+    assert_equal build, @jobs['workers']['steps'].find { |s| s['id']=='checks' }
+    gate = init.find { |s| s['run']=='repocrew preflight' }
+    assert gate
+    assert_operator init.index(build), :<, init.index(gate)
+    assert_operator init.index(gate), :<, init.index { |s| s['run']=='repocrew start' }
+    assert_includes gate['env'].fetch('WORKER_CHECK'), 'inputs.worker_check'
+    assert_includes gate['env'].fetch('WORKER_IMAGE'), 'steps.checks.outputs.image'
+    refute_match(/secrets|TOKEN|KEY/,gate.to_s)
+    %w[workers report].each { |j| assert_includes @jobs[j]['if'], "inputs.mode != 'preflight'" }
+    debug = init.find { |s| s['run']=='repocrew diagnose' }
+    assert_includes debug['if'], "inputs.mode == 'preflight'"
+    assert_includes debug['if'], 'inputs.debug'
+    refute_match(/OPENAI|CODEX|GH_TOKEN/,debug.to_s)
+  end
+
   def test_worker_validation
     steps = @jobs['workers']['steps']
     build = steps.find { |s| s['id'] == 'checks' }
@@ -81,6 +100,11 @@ class WorkflowPrivacy < Minitest::Test
   def test_demo_has_no_credential_environment
     @jobs.values.each do |job|
       job['steps'].each do |step|
+        if step['run']=='repocrew diagnose'
+          assert_includes step['if'], "inputs.mode == 'preflight'"
+          assert_equal ['REPOCREW_STATE_KEY'],step['env'].keys.grep(/TOKEN|KEY|GOAL|BUDGET/)
+          next
+        end
         next if [job['if'],step['if']].join.include?("inputs.mode == 'codex'")
         refute_match(/TOKEN|KEY|GOAL|BUDGET/, step.fetch('env',{}).keys.reject{|k| k=='HAS_TOKEN'}.join)
       end

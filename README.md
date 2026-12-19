@@ -287,3 +287,28 @@ Never include credentials. Demo runs exchange synthetic, public review
 notices and acknowledgements without calling a model.
 
 See [third-party notices](THIRD_PARTY_NOTICES.txt) for binary dependencies.
+
+## Preflight and diagnostics
+
+Live Factory runs configured with a worker check first run that check
+against the unmodified commit, before any model calls. The preflight
+and workers build from the same commit using the same Dockerfile and
+offline test command. Pin images and dependencies for reproducibility.
+A baseline failure blocks planning. The final integration check is separate.
+
+Set `mode: preflight` to run only this check. It requires both
+`worker_dockerfile` and `worker_check`. It does not start a team,
+create a branch or require an OpenAI key. Runner time still applies.
+
+Set `debug: true` to include recognized error categories and tracked Go
+source locations in the log. For a previous live run, use preflight mode,
+enable debug and supply `debug_run` as a numeric run ID or
+`RUN_ID-ATTEMPT`. The attempt defaults to 1. Pass the original
+`REPOCREW_STATE_KEY` for that step. Keep the run branch and notes.
+Inspection reads the latest 64 snapshots without running any old drafts.
+The baseline check always tests the currently selected revision.
+
+Reports log estimated spend and message counts, including zero. Debug
+output can also show issue numbers, filenames and line numbers. These
+are public in a public repository. Live notes stay encrypted. Raw
+diagnostics, drafts and private messages are excluded from the report.

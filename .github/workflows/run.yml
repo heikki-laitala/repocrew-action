@@ -49,6 +49,12 @@ on:
       mode:
         type: string
         default: codex
+      debug:
+        type: boolean
+        default: false
+      debug_run:
+        type: string
+        default: ''
       worker_dockerfile:
         type: string
         default: ''
@@ -129,11 +135,56 @@ jobs:
           HAS_TOKEN: ${{ secrets.REPOCREW_TOKEN != '' }}
         run: |
           [[ "$TARGET" =~ ^[a-zA-Z0-9_.-]+/[a-zA-Z0-9_.-]+$ ]] || exit 1
-          case "$MODE" in demo|codex) ;; *) exit 1 ;; esac
+          case "$MODE" in demo|codex|preflight) ;; *) exit 1 ;; esac
           case "$DELIVERY" in branch|pull-requests|auto-merge) ;; *) exit 1 ;; esac
           if [[ "$TARGET" != "$GITHUB_REPOSITORY" || ( "$DELIVERY" != branch && "$MODE" == codex ) ]]; then
             [[ "$HAS_TOKEN" == true ]] || { echo "Configure REPOCREW_TOKEN"; exit 1; }
           fi
+      - name: Validate debug and preflight inputs
+        env:
+          REQUEST_MODE: ${{ inputs.mode }}
+          FACTORY: ${{ inputs.strategy == 'factory' }}
+          DEBUG_CHECKS: ${{ inputs.debug }}
+          DEBUG_RUN: ${{ inputs.debug_run }}
+          HAS_CHECK: ${{ inputs.worker_check != '' && inputs.worker_dockerfile != '' }}
+        run: |
+          if [[ -n "$DEBUG_RUN" && ( "$REQUEST_MODE" != preflight || "$DEBUG_CHECKS" != true ) ]]; then
+            echo "::error::Use debug_run only with preflight mode and debug enabled."
+            exit 1
+          fi
+          if [[ "$REQUEST_MODE" == preflight && ( "$FACTORY" != true || "$HAS_CHECK" != true ) ]]; then
+            echo "::error::Preflight requires Factory with a worker image and check."
+            exit 1
+          fi
+      - name: Inspect previous worker checks
+        if: inputs.mode == 'preflight' && inputs.debug && inputs.debug_run != ''
+        run: repocrew diagnose
+        env:
+          MODE: codex
+          DEBUG_CHECKS: 'true'
+          DEBUG_RUN: ${{ inputs.debug_run }}
+          REPOCREW_STATE_KEY: ${{ secrets.REPOCREW_STATE_KEY }}
+      - &build_checks
+        id: checks
+        name: Build isolated worker check image
+        if: inputs.mode != 'demo' && inputs.strategy == 'factory' && (inputs.worker_dockerfile != '' || inputs.worker_check != '')
+        env:
+          DOCKERFILE: ${{ inputs.worker_dockerfile }}
+          CHECK: ${{ inputs.worker_check }}
+        run: |
+          set -euo pipefail
+          [[ -n "$DOCKERFILE" && -n "$CHECK" ]] || { echo "::error::Set both worker_dockerfile and worker_check"; exit 1; }
+          context=$(mktemp -d)
+          git archive HEAD | tar -xf - -C "$context"
+          docker build --iidfile "$RUNNER_TEMP/check-image" -f - "$context" <<< "$DOCKERFILE"
+          echo "image=$(cat "$RUNNER_TEMP/check-image")" >> "$GITHUB_OUTPUT"
+      - name: Validate unchanged checkout before planning
+        if: steps.checks.outcome == 'success'
+        run: repocrew preflight
+        env:
+          WORKER_IMAGE: ${{ steps.checks.outputs.image }}
+          WORKER_CHECK: ${{ inputs.worker_check }}
+          DEBUG_CHECKS: ${{ inputs.debug }}
       - id: demo
         if: inputs.mode == 'demo'
         run: repocrew start
@@ -171,6 +222,7 @@ jobs:
 
   workers:
     needs: initialize
+    if: inputs.mode != 'preflight'
     runs-on: ubuntu-latest
     timeout-minutes: ${{ fromJSON(needs.initialize.outputs.timeout) }}
     strategy:
@@ -186,24 +238,18 @@ jobs:
         env:
           MODE: demo
           WORKER: ${{ matrix.worker }}
-      - id: checks
-        name: Build isolated worker check image
-        if: inputs.mode == 'codex' && inputs.strategy == 'factory' && (inputs.worker_dockerfile != '' || inputs.worker_check != '')
+      - name: Pin worker build context to the preflight revision
+        if: inputs.mode == 'codex' && inputs.strategy == 'factory' && inputs.worker_check != ''
         env:
-          DOCKERFILE: ${{ inputs.worker_dockerfile }}
-          CHECK: ${{ inputs.worker_check }}
-        run: |
-          set -euo pipefail
-          [[ -n "$DOCKERFILE" && -n "$CHECK" ]] || { echo "::error::Set both worker_dockerfile and worker_check"; exit 1; }
-          context=$(mktemp -d)
-          git archive HEAD | tar -xf - -C "$context"
-          docker build --iidfile "$RUNNER_TEMP/check-image" -f - "$context" <<< "$DOCKERFILE"
-          echo "image=$(cat "$RUNNER_TEMP/check-image")" >> "$GITHUB_OUTPUT"
+          BASE: ${{ needs.initialize.outputs.base }}
+        run: git checkout --quiet --detach "$BASE"
+      - *build_checks
       - if: inputs.mode == 'codex'
         run: repocrew work
         env:
           MODE: codex
           WORKER_IMAGE: ${{ steps.checks.outputs.image }}
+          DEBUG_CHECKS: ${{ inputs.debug }}
           WORKER_CHECK: ${{ inputs.strategy == 'factory' && inputs.worker_check || '' }}
           WORKER: ${{ matrix.worker }}
           REPOCREW_STATE_KEY: ${{ secrets.REPOCREW_STATE_KEY }}
@@ -214,7 +260,7 @@ jobs:
       snapshot: ${{ steps.report.outputs.snapshot }}
       tip: ${{ steps.report.outputs.tip || steps.demo.outputs.tip }}
     needs: [initialize, workers]
-    if: "!cancelled() && needs.initialize.result == 'success'"
+    if: "!cancelled() && inputs.mode != 'preflight' && needs.initialize.result == 'success'"
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -242,6 +288,7 @@ jobs:
         if: inputs.mode == 'codex'
         env:
           MODE: codex
+          DEBUG_CHECKS: ${{ inputs.debug }}
           PREPARE_VERIFY: ${{ inputs.verify != '' }}
           REPOCREW_STATE_KEY: ${{ secrets.REPOCREW_STATE_KEY }}
         run: *report
