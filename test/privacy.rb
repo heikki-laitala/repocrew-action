@@ -74,6 +74,8 @@ class WorkflowPrivacy < Minitest::Test
     assert_includes smoke, 'canary=$(openssl rand -hex 24)'
     assert_includes smoke, 'git diff-tree'
     assert_includes smoke, 'Estimated API spend'
+    assert_includes smoke, 'team messages'
+    assert_includes smoke, 'send_message'
   end
 
   def test_demo_has_no_credential_environment

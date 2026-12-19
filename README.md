@@ -250,3 +250,40 @@ git ls-tree "$ref"
 Each snapshot contains one note for the corresponding code commit.
 Several snapshots can refer to the same commit. Earlier snapshots are
 available through the notes history.
+
+## Worker communication
+
+Factory and Hill Climb workers get a local MCP server for each live
+Codex session. It uses the existing run state key and Git notes. No chat
+service or additional secret is required. The server assigns the sender
+from the worker session. A direct message is filtered to its recipient
+before it enters a prompt. All workers share the run encryption key, so
+this routing does not provide separate encryption for each recipient.
+
+| Tool | Purpose |
+| --- | --- |
+| `send_message` | Send a message to another worker number. |
+| `broadcast` | Announce a change of plan to peers. |
+| `read_messages` | Read up to eight incoming messages after a given ID. |
+| `share_finding` | Record a verified fact or an approach that failed. |
+| `request_help` | Ask the team a question. Workers can reply directly. |
+| `claim_files` | Announce up to eight paths and flag an existing claim. |
+| `report_blocker` | Tell peers what is blocking progress. |
+
+Sessions start with up to eight recent incoming messages. Between model
+calls, workers check for new messages at most once every ten seconds.
+Explicit inbox reads fetch the latest state. Messages do not interrupt
+running commands, start new sessions or guarantee a reply. Claims expire
+after ten minutes or at the run deadline, whichever comes first. They
+are advisory. Normal patch validation and independent review still apply.
+
+Each worker can publish 20 posts per run. Each session can call the tools
+12 times, including inbox reads. Text is limited to 600 characters. Repeat
+posts from the same worker to the same audience with the same type and
+content are suppressed. Message context counts toward model usage.
+The summary lists aggregate counts. Live message text and paths remain
+in encrypted state and are shared with the relevant model sessions.
+Never include credentials. Demo runs exchange synthetic, public review
+notices and acknowledgements without calling a model.
+
+See [third-party notices](THIRD_PARTY_NOTICES.txt) for binary dependencies.

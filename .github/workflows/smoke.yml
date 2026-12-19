@@ -49,6 +49,9 @@ jobs:
           grep -F "Preset $PRESET." "$GITHUB_STEP_SUMMARY"
           grep -F 'Reviewed 4/4 tasks.' "$GITHUB_STEP_SUMMARY"
           grep -F 'Estimated API spend' "$GITHUB_STEP_SUMMARY"
+          grep -F 'team messages' "$GITHUB_STEP_SUMMARY"
+          git show "refs/notes/repocrew/test:$(git rev-parse HEAD)" |
+            jq -e 'any(.Posts[]; .Kind == "share_finding") and any(.Posts[]; .Kind == "send_message" and .From != .To)'
           grep -F 'Retry reasons' "$GITHUB_STEP_SUMMARY"
           test "$(git rev-list --count "$base..HEAD")" -gt 0
           for commit in $(git rev-list "$base..HEAD"); do
