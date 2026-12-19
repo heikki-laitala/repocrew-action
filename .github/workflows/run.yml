@@ -211,6 +211,7 @@ jobs:
 
   report:
     outputs:
+      snapshot: ${{ steps.report.outputs.snapshot }}
       tip: ${{ steps.report.outputs.tip || steps.demo.outputs.tip }}
     needs: [initialize, workers]
     if: "!cancelled() && needs.initialize.result == 'success'"
@@ -275,3 +276,4 @@ jobs:
           REPOCREW_STATE_KEY: ${{ secrets.REPOCREW_STATE_KEY }}
           BASE: ${{ needs.initialize.outputs.base }}
           TIP: ${{ needs.report.outputs.tip }}
+          SNAPSHOT: ${{ needs.report.outputs.snapshot }}

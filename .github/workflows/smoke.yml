@@ -35,6 +35,7 @@ jobs:
           git clone --quiet --bare --no-local . "$RUNNER_TEMP/test.git"
           cd "$RUNNER_TEMP"
           git clone --quiet test.git init
+          base=$(git -C init rev-parse HEAD)
           canary=$(openssl rand -hex 24)
           (cd init && GOAL="$canary" repocrew start)
           git clone --quiet test.git first
@@ -47,6 +48,12 @@ jobs:
           repocrew report
           grep -F "Preset $PRESET." "$GITHUB_STEP_SUMMARY"
           grep -F 'Reviewed 4/4 tasks.' "$GITHUB_STEP_SUMMARY"
+          grep -F 'Estimated API spend' "$GITHUB_STEP_SUMMARY"
+          grep -F 'Retry reasons' "$GITHUB_STEP_SUMMARY"
+          test "$(git rev-list --count "$base..HEAD")" -gt 0
+          for commit in $(git rev-list "$base..HEAD"); do
+            test -n "$(git diff-tree --no-commit-id --name-only -r "$commit")"
+          done
           git log --all --format=%B -p > "$RUNNER_TEMP/history"
           ! grep -Fq "$canary" "$RUNNER_TEMP/history" "$GITHUB_STEP_SUMMARY" || exit 1
           git show "refs/notes/repocrew/test:$(git rev-parse HEAD)" | jq -e 'any(.Tasks[]; .Handoffs | length > 0)'

@@ -54,6 +54,11 @@ class WorkflowPrivacy < Minitest::Test
     assert_includes steps.last['env'].fetch('WORKER_CHECK'), 'inputs.worker_check'
   end
 
+  def test_delivery_pins_review_state
+    assert_includes @jobs['report']['outputs'].fetch('snapshot'), 'steps.report.outputs.snapshot'
+    assert_equal '${{ needs.report.outputs.snapshot }}', @jobs['deliver']['steps'].last['env'].fetch('SNAPSHOT')
+  end
+
   def test_manual_example
     job = load_yaml('examples/repocrew.yml')['jobs']['factory']
     assert_equal true, job['with']['dispatch_inputs']
@@ -67,6 +72,8 @@ class WorkflowPrivacy < Minitest::Test
     refute_includes smoke, 'marks task'
     assert_includes smoke, 'ruby test/privacy.rb'
     assert_includes smoke, 'canary=$(openssl rand -hex 24)'
+    assert_includes smoke, 'git diff-tree'
+    assert_includes smoke, 'Estimated API spend'
   end
 
   def test_demo_has_no_credential_environment

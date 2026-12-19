@@ -50,8 +50,9 @@ openssl rand -hex 32 | gh secret set REPOCREW_STATE_KEY
 
 This key encrypts the live task board so reports and delivery can read it
 without the OpenAI key. Rotating it makes old snapshots unreadable with
-the new key. Git stores the snapshots in a per-run notes ref, updated
-atomically with the work branch. Demo runs need neither key. Their synthetic
+the new key. Git stores snapshots in a per-run notes ref. Claims, reviews and
+usage accounting update only that ref. File changes advance the run
+branch and notes together. Delivery checks both revisions. Demo runs need neither key. Their synthetic
 board is public and omits the dispatch label.
 
 The workflow has no manual approval step. Only use repository secrets when
@@ -180,7 +181,7 @@ external target, pass `REPOCREW_TOKEN` as a secret. Use a fine-grained token
 limited to the target, with contents and pull requests read/write and
 issues read. Avoid bypass and workflow-edit permissions. Use only trusted
 repositories and manual triggers. Unreviewed code can run on workers.
-The public report omits budget and spend. Never include secrets in inputs.
+The report shows estimated spend and omits the configured cap. Never include secrets in inputs.
 
 PR delivery groups changes by shared files. Peer review comments do not
 satisfy GitHub approvals. Auto-merge additionally requires protected CI
@@ -224,3 +225,28 @@ Keep the final `verify` step for integration checks.
 Failed checks return bounded diagnostics and drafts up to 512 KiB to the
 next attempt through encrypted state. The existing three attempts per
 phase and run limits apply. Public reports omit check output.
+
+## Following a run
+
+Open a Factory worker log for task transitions and retry counts. The
+report job writes a table to the run summary even when a task reaches
+its retry limit. It includes attempts, worker check results, exit codes
+and retry categories. Detailed diagnostics and drafts stay encrypted.
+Estimates use provider usage and the preset pricing model. Outstanding
+reservations are shown separately and may be released. Neither figure
+is a provider invoice. Anyone with access to the run can see these
+estimates, including for a private goal.
+
+To inspect the encrypted snapshot history, substitute the run ID and
+attempt number from the branch name in the following commands.
+
+```sh
+ref=refs/notes/repocrew/RUN_ID-ATTEMPT
+git fetch origin "$ref:$ref"
+git log --oneline "$ref"
+git ls-tree "$ref"
+```
+
+Each snapshot contains one note for the corresponding code commit.
+Several snapshots can refer to the same commit. Earlier snapshots are
+available through the notes history.
