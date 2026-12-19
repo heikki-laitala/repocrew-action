@@ -34,7 +34,8 @@ jobs:
           git clone --quiet --bare --no-local . "$RUNNER_TEMP/test.git"
           cd "$RUNNER_TEMP"
           git clone --quiet test.git init
-          (cd init && GOAL=privacy-canary repocrew start)
+          canary=$(openssl rand -hex 24)
+          (cd init && GOAL="$canary" repocrew start)
           git clone --quiet test.git first
           git clone --quiet test.git second
           (cd first && WORKER=1 repocrew work) &
@@ -46,5 +47,5 @@ jobs:
           grep -F "Preset $PRESET." "$GITHUB_STEP_SUMMARY"
           grep -F 'Reviewed 4/4 tasks.' "$GITHUB_STEP_SUMMARY"
           git log --all --format=%B -p > "$RUNNER_TEMP/history"
-          ! grep -F 'privacy-canary' "$RUNNER_TEMP/history" "$GITHUB_STEP_SUMMARY" || exit 1
+          ! grep -Fq "$canary" "$RUNNER_TEMP/history" "$GITHUB_STEP_SUMMARY" || exit 1
           git show "refs/notes/repocrew/test:$(git rev-parse HEAD)" | jq -e 'any(.Tasks[]; .Handoffs | length > 0)'

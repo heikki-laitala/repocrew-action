@@ -42,7 +42,7 @@ class WorkflowPrivacy < Minitest::Test
     smoke = File.read('.github/workflows/smoke.yml')
     refute_includes smoke, 'marks task'
     assert_includes smoke, 'ruby test/privacy.rb'
-    assert_includes smoke, 'privacy-canary'
+    assert_includes smoke, 'canary=$(openssl rand -hex 24)'
   end
 
   def test_demo_has_no_credential_environment
