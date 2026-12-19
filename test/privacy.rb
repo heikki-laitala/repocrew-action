@@ -1,5 +1,6 @@
 # Run from the Action root with ruby test/privacy.rb.
 require 'yaml'
+require 'open3'
 require 'minitest/autorun'
 
 class WorkflowPrivacy < Minitest::Test
@@ -18,9 +19,21 @@ class WorkflowPrivacy < Minitest::Test
     refute_includes File.read('action.yml'), 'GITHUB_ENV'
   end
 
+  def test_missing_openai_key_stops_before_checkout
+    step = @jobs.fetch('initialize').fetch('steps').first
+    assert_equal "inputs.mode == 'codex'", step['if']
+    assert_equal '.', step['working-directory']
+    assert_equal({ 'HAS_OPENAI_KEY' => "${{ secrets.OPENAI_API_KEY != '' }}" }, step['env'])
+    output, status = Open3.capture2e({ 'HAS_OPENAI_KEY' => 'false' }, 'bash', '-e', '-c', step.fetch('run'))
+    refute status.success?
+    assert_includes output, '::error::Missing OPENAI_API_KEY'
+    _, status = Open3.capture2e({ 'HAS_OPENAI_KEY' => 'true' }, 'bash', '-e', '-c', step.fetch('run'))
+    assert status.success?
+  end
+
   def test_scope_and_automation
     steps = @jobs.values.flat_map { |job| job.fetch('steps') }
-    assert_equal ['repocrew start','repocrew work'], steps.select{|s| s.to_s.include?('OPENAI_API_KEY')}.map{|s| s['run']}
+    assert_equal ['repocrew start','repocrew work'], steps.select{|s| s.fetch('env', {}).values.include?('${{ secrets.OPENAI_API_KEY }}')}.map{|s| s['run']}
     steps.each do |s|
       next unless s.to_s.include?('OPENAI_API_KEY')
       assert_includes s['if'].to_s, "inputs.mode == 'codex'"

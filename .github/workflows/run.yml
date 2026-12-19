@@ -84,6 +84,16 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
+      - name: Check OpenAI configuration
+        if: inputs.mode == 'codex'
+        working-directory: .
+        env:
+          HAS_OPENAI_KEY: ${{ secrets.OPENAI_API_KEY != '' }}
+        run: |
+          if [[ "$HAS_OPENAI_KEY" != true ]]; then
+            echo "::error::Missing OPENAI_API_KEY. Configure the Actions secret in the calling repository or select demo mode."
+            exit 1
+          fi
       - &installer
         name: Fetch installer at the reusable workflow revision
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
