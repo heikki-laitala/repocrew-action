@@ -2,6 +2,24 @@ name: RepoCrew
 on:
   workflow_call:
     inputs:
+      strategy:
+        type: string
+        default: factory
+      direction:
+        type: string
+        default: minimize
+      patience:
+        type: number
+        default: 3
+      benchmark:
+        type: string
+        default: ''
+      benchmark_image:
+        type: string
+        default: ''
+      editable:
+        type: string
+        default: ''
       preset:
         description: Model preset (Economy, Balanced or Quality)
         type: string
@@ -105,6 +123,9 @@ jobs:
         run: repocrew start
         env:
           MODE: demo
+          STRATEGY: ${{ inputs.strategy }}
+          DIRECTION: ${{ inputs.direction }}
+          PATIENCE: ${{ inputs.patience }}
           POOL_SIZE: ${{ inputs.workers }}
           MAX_MINUTES: ${{ inputs.max_minutes }}
           MAX_TASKS: ${{ inputs.max_tasks }}
@@ -114,11 +135,17 @@ jobs:
         run: repocrew start
         env:
           MODE: codex
+          STRATEGY: ${{ inputs.strategy }}
+          DIRECTION: ${{ inputs.direction }}
+          PATIENCE: ${{ inputs.patience }}
           POOL_SIZE: ${{ inputs.workers }}
           MAX_MINUTES: ${{ inputs.max_minutes }}
           MAX_TASKS: ${{ inputs.max_tasks }}
           PRESET: ${{ inputs.preset }}
           TARGET: ${{ inputs.target || github.repository }}
+          BENCHMARK: ${{ inputs.benchmark }}
+          BENCHMARK_IMAGE: ${{ inputs.benchmark_image }}
+          EDITABLE: ${{ inputs.editable }}
           REPOCREW_DISPATCH: ${{ inputs.dispatch_inputs }}
           GOAL: ${{ secrets.REPOCREW_GOAL }}
           MAX_SPEND_USD: ${{ secrets.REPOCREW_BUDGET }}
@@ -131,7 +158,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: ${{ fromJSON(needs.initialize.outputs.timeout) }}
     strategy:
-      fail-fast: false
+      fail-fast: ${{ inputs.strategy == 'hill-climb' }}
       matrix:
         worker: ${{ fromJSON(needs.initialize.outputs.pool) }}
     steps:

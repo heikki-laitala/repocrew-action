@@ -61,6 +61,68 @@ in a goal, verification command or issue. Treat generated code, file names,
 linked issues, logs and PRs as public. These changes do not erase old runs
 or Git history.
 
+## Hill climbing
+
+Choose `hill-climb` under **Strategy** to optimize one numeric metric.
+The default `factory` strategy still handles independent tasks. A hill
+climb uses the goal as an optimization brief, even if it mentions issues.
+
+Try demo mode with three workers, `minimize`, and patience 1. The demo
+uses a synthetic score in `demo-hill.txt`. It improves from 100 to 97 to
+94 and then deliberately tries worse changes. The worker pool stops after
+the first unsuccessful round. This checks coordination without paid calls.
+It does not measure your project's performance.
+
+### Set up a live benchmark
+
+Configure these Actions variables in the repository running the example
+caller, or pass their values directly to the reusable workflow in trusted
+YAML. These values are visible in run logs. Keep credentials out of them.
+
+| Repository variable | Workflow input | Value |
+| --- | --- | --- |
+| `REPOCREW_BENCHMARK_IMAGE` | `benchmark_image` | Trusted Linux image pinned with `@sha256:` and its full digest. Include `/bin/sh`, `tar`, tools and offline dependencies. |
+| `REPOCREW_BENCHMARK` | `benchmark` | Shell command that checks correctness and prints exactly one finite number to standard output. Exit nonzero to reject the candidate. |
+| `REPOCREW_EDITABLE` | `editable` | One literal relative file per line. A trailing slash allows a whole directory. Keep tests, benchmark code and fixtures outside these paths. |
+
+For example, to minimize the byte size of a JavaScript bundle, allow edits
+to `src/`, install the compiler and test tooling in the image and use a
+benchmark like this in a project with these scripts.
+
+```sh
+./ci/test.sh >&2
+./ci/build.sh >&2
+wc -c < dist/app.js
+```
+
+Each sample gets a fresh Docker container with a copy of the staged tree
+and no Git metadata, host mounts, network or runner credentials. It runs
+as UID 65534 with a read-only root filesystem, a 1 GiB temporary workspace
+and 2 GiB of memory. Use trusted images and check the metric independently
+of candidate code. An editable program can still game a poorly designed
+benchmark. Keep the final `verify` command as an independent gate.
+
+### Selection and stopping
+
+- Set `direction` to `minimize` or `maximize`. Worker 1 measures the current
+  baseline before proposals. Workers propose in parallel in separate clones.
+  Worker 1 scores each proposal in turn on the same runner. Patches are
+  limited to 256 KiB of text and regular files.
+- Each baseline and candidate gets five samples. All five candidate samples
+  must improve by at least 1% over the better of the current baseline median
+  and the best accepted median. At zero, any strict improvement qualifies.
+  The best qualifying median wins, with ties going to the lowest worker
+  number. This rule reduces sensitivity to noise without establishing statistical significance.
+- Another worker reviews the winning patch. Only an approved winner changes
+  the run branch. The next round sees the last five rounds of ideas and
+  scores. The Actions summary reports scores, accepted workers and the
+  stopping reason. Avoid sensitive metrics.
+- `max_tasks` caps rounds (1–50). `patience` caps consecutive rounds without
+  an accepted improvement (1–50, default 3). The existing deadline and API
+  budget still apply. A failed baseline stops the run. With PR delivery,
+  cumulative improvements ship together in one PR. No improvement means
+  no PR.
+
 ## Model presets
 
 Select a preset when starting the workflow. The selection applies to every

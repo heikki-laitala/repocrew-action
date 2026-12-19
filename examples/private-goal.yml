@@ -2,6 +2,21 @@ name: RepoCrew (private goal)
 on:
   workflow_dispatch:
     inputs:
+      strategy:
+        description: Execution strategy
+        type: choice
+        options: [factory, hill-climb]
+        default: factory
+        required: true
+      direction:
+        description: Hill climbing metric direction
+        type: choice
+        options: [minimize, maximize]
+        default: minimize
+      patience:
+        description: Stop after this many rounds without improvement (1-50)
+        type: number
+        default: 3
       preset:
         description: Model preset
         type: choice
@@ -13,7 +28,7 @@ on:
         type: number
         default: 60
       max_tasks:
-        description: Task limit (1-50)
+        description: Task or hill-climbing round limit (1-50)
         type: number
         default: 10
       workers:
@@ -28,8 +43,14 @@ permissions:
 
 jobs:
   factory:
-    uses: heikki-laitala/repocrew-action/.github/workflows/run.yml@87f62d18d7826145e4629e5294b48530e33008d9 # v1.2.0
+    uses: heikki-laitala/repocrew-action/.github/workflows/run.yml@v1.3.0
     with:
+      strategy: ${{ inputs.strategy }}
+      direction: ${{ inputs.direction }}
+      patience: ${{ fromJSON(github.event.inputs.patience) }}
+      benchmark: ${{ vars.REPOCREW_BENCHMARK }}
+      benchmark_image: ${{ vars.REPOCREW_BENCHMARK_IMAGE }}
+      editable: ${{ vars.REPOCREW_EDITABLE }}
       preset: ${{ inputs.preset }}
       max_minutes: ${{ fromJSON(github.event.inputs.max_minutes) }}
       max_tasks: ${{ fromJSON(github.event.inputs.max_tasks) }}

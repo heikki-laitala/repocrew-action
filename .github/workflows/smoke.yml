@@ -19,6 +19,7 @@ jobs:
         with:
           persist-credentials: false
       - run: ruby test/privacy.rb
+      - run: ruby test/hill.rb
       - uses: ./
         with:
           codex: 'true'
