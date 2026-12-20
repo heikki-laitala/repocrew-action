@@ -4,6 +4,34 @@ Give workers a coding goal and choose a team size, spending estimate and
 time limit. The reusable workflow launches independent GitHub Actions
 jobs, coordinates edits on task branches and optionally opens pull requests.
 
+## How RepoCrew works
+
+A **worker** is a GitHub Actions job. A **task** is a unit of work that can
+pass between workers. In Factory mode, branches follow tasks, so a worker
+can implement one change and review another.
+
+```mermaid
+flowchart TD
+    Start["Run Factory in your repository<br/>Goal, workers, preset and limits"] --> Init["Check the starting commit<br/>and initialize the run"]
+    Init --> Pool["2–6 workers claim tasks"]
+    Pool --> A["Task 1 branch<br/>Edit, check and review"]
+    Pool --> B["Task 2 branch<br/>Edit, check and review"]
+    A --> Report["Report after workers finish"]
+    B --> Report
+    Report --> Verify["Verify each approved commit<br/>in its own job"]
+    Verify --> Branch["Branch only"]
+    Verify --> PR["Open a PR per passing task"]
+    Verify --> Merge["PR with auto-merge"]
+```
+
+This example shows two successful tasks. **A failed task can leave the run
+red while another task ships.** Only reviewed changes with no pending
+suggestions qualify for final verification.
+
+**Explore the diagrams** · [Setup and goals](#setup-and-goals) ·
+[Inside a run](#inside-a-run) · [Review and recovery](#review-and-recovery) ·
+[Delivery and stopping](#delivery-and-stopping) · [Hill Climb](#hill-climb-rounds)
+
 ## Install
 
 1. Copy [the caller](examples/repocrew.yml) to
@@ -429,3 +457,409 @@ output can also show issue numbers, Go source locations, failing test
 names and missing identifiers matched to the checkout or draft. These
 are public in a public repository. Live notes stay encrypted. Raw
 diagnostics, drafts and private messages are excluded from the report.
+
+## Visual guide
+
+Expand a question to see its diagram. These examples describe live runs unless a different mode is named.
+
+### Setup and goals
+
+<details>
+<summary><strong>Where do the code and jobs run?</strong></summary>
+
+The repository that calls the workflow supplies the runners and pays for
+any billable Actions usage. In the usual setup it also owns the code being
+changed. The installer downloads a Linux binary and verifies its checksum.
+
+```mermaid
+flowchart TD
+    Engine["Private Go source"] -->|Build and publish| Release["Public release<br/>Binary and SHA-256 checksum"]
+    Caller["Your repository<br/>Manual workflow"] -->|Calls pinned revision| Flow["RepoCrew reusable workflow"]
+    Flow --> Jobs["Jobs in the caller's Actions run"]
+    Release -->|Installer verifies binary| Jobs
+    Jobs -->|Check out and push| Target["Target repository<br/>Branches, notes and PRs"]
+    Jobs -->|Live model requests| API["OpenAI API"]
+```
+
+</details>
+
+<details>
+<summary><strong>Which Factory mode should I choose?</strong></summary>
+
+Start with preflight to check the unchanged project. A demo exercises the
+workflow with synthetic files. Only live mode sends requests to a model.
+
+```mermaid
+flowchart TD
+    Mode{"Factory mode"}
+    Mode -->|preflight| Base["Run configured project checks"]
+    Base --> Result["Report baseline result and stop"]
+    Mode -->|demo| Demo["Simulate edits and peer review"]
+    Demo --> Samples["Verify sample branches<br/>No PRs"]
+    Mode -->|codex| Live["Check credentials and limits"]
+    Live --> Checks["Run baseline checks when configured"]
+    Checks -->|Ready| Work["Start live work"]
+    Checks -->|Failed| Stop["Stop before planning"]
+```
+
+</details>
+
+<details>
+<summary><strong>How does a goal become tasks?</strong></summary>
+
+“Fix two open issues” takes the exact-count path. A request that names
+specific issues goes through ranking, so check the selected issue links
+in the initialization summary.
+
+```mermaid
+flowchart TD
+    Goal{"What does the goal ask for?"}
+    Goal -->|Exact issue count| Recent["Select the newest N<br/>open unassigned issues"]
+    Goal -->|Broader issue goal| Rank["Rank up to 50 open<br/>unassigned issues"]
+    Goal -->|Other coding goal| Discover["Workers inspect the repository<br/>and propose independent tasks"]
+    Recent --> Fixed["One task per selected issue"]
+    Rank --> Fixed
+    Fixed --> Board["Shared task board"]
+    Discover -->|New task key| Board
+    Board -->|Open goal with room for more tasks| Discover
+```
+
+</details>
+
+### Inside a run
+
+<details>
+<summary><strong>What do three workers do with two issues?</strong></summary>
+
+One possible schedule is shown below. The third worker can review the first
+patch while another worker is still coding. Workers claim assignments
+dynamically. Their numbers do not give them permanent roles.
+
+```mermaid
+sequenceDiagram
+    participant A as Worker 1
+    participant B as Worker 2
+    participant C as Worker 3
+    participant G as Shared board
+    par Independent edits
+        A->>G: Claim task A
+        A->>G: Submit checked patch A
+    and
+        B->>G: Claim task B
+        B->>G: Submit checked patch B
+    end
+    C->>G: Claim review of A
+    C->>G: Request a regression test
+    A->>G: Claim revision of A
+    A->>G: Submit fix and test
+    B->>G: Review and approve A
+    C->>G: Review and approve B
+```
+
+</details>
+
+<details>
+<summary><strong>What is inside one worker job?</strong></summary>
+
+A worker starts fresh Codex sessions as it changes assignments. RepoCrew
+keeps Git operations and the model API key outside the Codex process.
+
+```mermaid
+flowchart TD
+    Job["Worker job"] --> Engine["RepoCrew engine"]
+    Engine --> Clone["Disposable clone at task tip"]
+    Clone --> CLI["Codex CLI session"]
+    CLI -->|Local token| Proxy["Local metering proxy"]
+    Proxy -->|API key| API["OpenAI API"]
+    CLI -->|Crew tools| Tools["Local MCP server"]
+    Tools -->|Check draft| Sandbox["Offline check container"]
+    Tools -->|Messages| Board["Encrypted run state"]
+    CLI -->|Uncommitted edits| Engine
+    Engine -->|Validate and commit| Git["Task branch"]
+```
+
+</details>
+
+<details>
+<summary><strong>How do workers avoid overwriting one another?</strong></summary>
+
+All Factory tasks start at the same commit. A handoff continues the existing
+branch. Two tasks may edit the same file. GitHub may still require conflict
+resolution when those PRs merge.
+
+```mermaid
+flowchart TD
+    Base["Starting commit<br/>factory/RUN-ATTEMPT"] --> A["Task 1 · first patch"]
+    Base --> B["Task 2 · first patch"]
+    A --> A2["Task 1 · handoff revision"]
+    A2 --> RefA["factory/RUN-ATTEMPT-task-1"]
+    B --> RefB["factory/RUN-ATTEMPT-task-2"]
+    RefA -.->|Tip recorded in| State["Encrypted Git notes<br/>Claims, reviews, messages and spend"]
+    RefB -.->|Tip recorded in| State
+```
+
+</details>
+
+<details>
+<summary><strong>What happens when two workers update the board together?</strong></summary>
+
+Git notes hold the shared snapshot. Each push requires the expected notes
+revision. When a patch changes code, Git updates the task branch and notes
+atomically. A stale claim cannot overwrite a newer assignment.
+
+```mermaid
+sequenceDiagram
+    participant A as Worker A
+    participant G as Git remote
+    participant B as Worker B
+    A->>G: Fetch snapshot 7
+    B->>G: Fetch snapshot 7
+    A->>G: Claim task 1 if snapshot is still 7
+    G-->>A: Accepted as snapshot 8
+    B->>G: Claim task 1 using snapshot 7
+    G-->>B: Reject stale update
+    B->>G: Reload snapshot 8
+    B->>G: Claim another available task
+```
+
+</details>
+
+<details>
+<summary><strong>How do workers ask for help?</strong></summary>
+
+Messages travel through the shared board. A worker sees incoming messages
+at session start, between model calls or on an explicit read. A direct
+message is filtered by recipient. Workers share the same encryption key.
+
+```mermaid
+sequenceDiagram
+    participant A as Worker A
+    participant G as Encrypted Git notes
+    participant B as Worker B
+    A->>G: claim_files announces planned edits
+    A->>G: request_help asks about a failing test
+    B->>G: read_messages
+    G-->>B: Return relevant messages
+    B->>G: send_message replies to A
+    A->>G: Read inbox
+    G-->>A: Return B's advice
+    A->>A: Verify advice against the code
+```
+
+</details>
+
+### Review and recovery
+
+<details>
+<summary><strong>Which checks run before a PR?</strong></summary>
+
+This is the live Factory path with worker checks enabled. A worker can
+request draft checks. RepoCrew independently checks each submitted patch.
+A trusted custom verification command replaces only the final check.
+
+```mermaid
+flowchart TD
+    Baseline{"Base passes?"} -->|No| Stop["Stop before planning"]
+    Baseline -->|Yes| Edit["Edit with optional draft checks"]
+    Edit --> Submit{"Patch passes?"}
+    Submit -->|No| Fix["Repair within retry limits"]
+    Fix --> Edit
+    Submit -->|Yes| Review["Commit for peer review"]
+    Review -->|Approved| Verify["Verify exact commit in a new job"]
+    Verify -->|Custom verify supplied| Custom["Run project command"]
+    Verify -->|Otherwise| Offline["Repeat offline checks"]
+```
+
+</details>
+
+<details>
+<summary><strong>How does a task get approved?</strong></summary>
+
+A reviewer must be different from the task author. A suggestion can reopen
+an approved task. The author must adopt it with an edit or explain the
+decline before another review.
+
+```mermaid
+flowchart TD
+    Ready["Implementation ready"] --> Pending{"Unanswered suggestion?"}
+    Pending -->|Yes| Reply["Author adopts or declines"]
+    Reply --> Pending
+    Pending -->|No| Review["Peer checks the full diff<br/>and prior findings"]
+    Review -->|Changes requested| Revise["Record findings and revise"]
+    Revise -->|Checked revision| Ready
+    Review -->|Approved| Done["Approved task"]
+    Done -->|New suggestion| Pending
+    Done -->|No pending work at report time| Verify["Eligible for verification"]
+    Revise -->|Attempts exhausted| Failed["No PR for this task"]
+```
+
+</details>
+
+<details>
+<summary><strong>What happens when a worker stops?</strong></summary>
+
+Recovery preserves the last committed revision and review findings. A
+failed validation can also save a bounded draft. Each retry uses the same
+time and spending limits.
+
+```mermaid
+flowchart TD
+    Event{"What happened?"}
+    Event -->|Broken model stream| Release["Release assignment and file claims"]
+    Event -->|Runner disappeared| Wait["Wait for the lease to expire"]
+    Wait --> Release
+    Event -->|Explicit handoff| Next["Require a different worker"]
+    Release --> Retry{"Can retry?"}
+    Next --> Retry
+    Retry -->|Yes| Resume["Resume from the task branch<br/>with prior feedback"]
+    Retry -->|No| EndTask["Leave unfinished work undelivered"]
+```
+
+</details>
+
+### Delivery and stopping
+
+<details>
+<summary><strong>How can a red run still produce a PR?</strong></summary>
+
+Example with PR delivery enabled. Once the workers finish, the report lists
+approved commits. Each gets an independent verification job. One failed
+check cannot cancel another task's verification.
+
+```mermaid
+flowchart TD
+    Report["Report after workers finish"] --> A["Task A approved"]
+    Report --> B["Task B exhausted retries"]
+    A --> Check{"Checks pass?"}
+    Check -->|Yes| Guard{"Same snapshot<br/>and commit?"}
+    Guard -->|Yes| PR["Open PR for task A"]
+    Guard -->|No| Reject["Block delivery for A"]
+    Check -->|No| Reject
+    B --> Skip["No PR for task B"]
+    Skip --> Red["Run marked failed"]
+```
+
+</details>
+
+<details>
+<summary><strong>Who decides whether a PR merges?</strong></summary>
+
+Branch delivery leaves the task commits in the target repository. With
+auto-merge enabled, GitHub enforces the repository's merge requirements.
+A RepoCrew peer review comment cannot satisfy a required GitHub approval.
+
+```mermaid
+flowchart TD
+    Choice{"Delivery setting"}
+    Choice -->|branch| Keep["Leave commits on task branches"]
+    Choice -->|pull-requests| Open["Open verified PRs for maintainers"]
+    Choice -->|auto-merge| Request["Open verified PRs and request auto-merge"]
+    Request --> Gate{"Ready to merge?"}
+    Gate -->|No| Pending["PR stays open"]
+    Gate -->|Yes| Merge["GitHub merges the matching head"]
+```
+
+</details>
+
+<details>
+<summary><strong>How does the team share a budget?</strong></summary>
+
+The cap is an estimate for model usage per attempt. It excludes runner
+charges. Each session can hold funds for several requests, so a new
+reservation can fail before the displayed spend reaches the cap.
+
+```mermaid
+sequenceDiagram
+    participant C as Codex
+    participant P as Local proxy
+    participant G as Run ledger
+    participant A as OpenAI API
+    C->>P: Request generation
+    P->>P: Check deadline and estimate cost
+    opt More funds needed
+        P->>G: Request funds against shared cap
+        G-->>P: Grant or deny
+    end
+    alt Enough funds
+        P->>A: Send metered request
+        A-->>P: Stream response and usage if available
+        P-->>C: Return response
+        P->>G: Settle at session end
+    else Insufficient funds
+        P-->>C: Stop before generation
+    end
+```
+
+</details>
+
+<details>
+<summary><strong>When does Factory stop?</strong></summary>
+
+Budget and deadline checks stop new paid work. Reporting, verification and
+delivery can continue for eligible tasks. Cancelling the workflow stops
+pending jobs. Check existing PRs separately for queued auto-merges.
+
+```mermaid
+flowchart TD
+    Run["Active Factory run"] --> Cancel["User cancels workflow"]
+    Cancel --> Halt["Stop pending delivery"]
+    Run --> Limits["Deadline or insufficient budget"]
+    Run --> Fixed["Selected issue tasks finished<br/>or task cap reached and work finished"]
+    Run --> Votes["Open goal complete<br/>Two distinct workers vote to stop"]
+    Limits --> Report["Report eligible work"]
+    Fixed --> Report
+    Votes --> Report
+```
+
+</details>
+
+<details>
+<summary><strong>Where should I look if no PR appears?</strong></summary>
+
+Start with the Actions run summary. A branch proves that a patch was
+committed. It does not prove that the reviewer approved it or that the
+final checks passed.
+
+```mermaid
+flowchart TD
+    Mode{"Live PR delivery enabled?"}
+    Mode -->|No| Branch["Check the selected mode and delivery setting"]
+    Mode -->|Yes| Init{"Setup passed?"}
+    Init -->|No| Setup["Inspect initialize and baseline checks"]
+    Init -->|Yes| Eligible{"Task approved?"}
+    Eligible -->|No| Logs["Read worker logs and report retry reasons"]
+    Eligible -->|Yes| Verified{"Verified?"}
+    Verified -->|No| Checks["Inspect the task verification job"]
+    Verified -->|Yes| Deliver["Inspect delivery logs for changed refs,<br/>permissions or cancellation"]
+```
+
+</details>
+
+### Hill Climb rounds
+
+<details>
+<summary><strong>How does Hill Climb choose a winner?</strong></summary>
+
+Hill Climb optimizes one numeric metric. Proposals compete against the
+same baseline. Accepted improvements accumulate on one branch and can
+ship together in a single PR. The run stops at the round, patience, budget or time
+limit. See [selection and stopping](#selection-and-stopping) for the scoring rule.
+
+```mermaid
+flowchart TD
+    Base["Worker 1 measures the baseline"] --> Propose["Parallel proposals"]
+    Propose --> Score["Worker 1 takes five samples per proposal"]
+    Score --> Winner{"Winner?"}
+    Winner -->|Yes| Review{"Peer approves?"}
+    Review -->|Yes| Accept["Advance the run branch"]
+    Winner -->|No| Keep["Keep current revision"]
+    Review -->|No| Keep
+    Accept --> Stop{"Stop?"}
+    Keep --> Stop
+    Stop -->|No| Propose
+    Stop -->|Yes| Finish["Report the cumulative result"]
+```
+
+</details>
+
+[Back to the overview](#how-repocrew-works)
