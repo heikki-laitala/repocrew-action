@@ -48,6 +48,28 @@ Choose `preflight` to validate the project or `demo` to simulate a team. A demo 
 sample files on new task branches and never delivers PRs. The live
 example uses `delivery: branch`. Adding the workflow does not start a run.
 
+## Factory worker isolation
+
+On GitHub Actions, live Factory implementation sessions run Codex with
+`--yolo` inside a disposable Docker container. This lets a worker edit
+tracked project instructions such as `.codex/skills/.../SKILL.md` without
+an approval prompt. Discovery and review stay read-only. Hill climbing
+and local CLI sessions keep their existing sandbox settings.
+
+The container runs as a non-root user with no external network, no Docker
+socket and a read-only system image. The disposable checkout is writable
+except for Git metadata. RepoCrew captures the diff and handles commits.
+The worker uses a temporary home and a separate output directory. Only
+short-lived session tokens enter the container. RepoCrew relays API and
+team requests over Docker standard input and output. The host retains
+the OpenAI key, GitHub credentials, state key and spending controls.
+
+The pinned worker image includes Git and Node. Use `crew.check_changes`
+for project-specific tools in the configured validation image. If Docker
+cannot start the worker, the job never runs unrestricted Codex on the
+runner. Isolation does not guarantee that generated code is safe. Review
+changes to project instructions and code that runs in CI with particular care.
+
 ## Factory task branches
 
 Since v1.10, the Factory workflow keeps the run branch at the starting commit.
@@ -353,7 +375,10 @@ finish and ship after another task fails. Public reports omit raw check output.
 In a live Factory run, a reviewer requesting changes must give one to six
 specific findings. Each names the affected file or symbol, expected behavior,
 observed problem and a way to verify the fix. For a test gap, the reviewer
-must identify the missing case.
+must identify the missing case. Each finding requires either a runnable
+regression test or an explanation of why a test is impractical and an
+alternative check. The repair worker inspects and adapts proposed tests
+before running them. RepoCrew never runs reviewer text as a command.
 
 If another attempt is available, the worker that found the problem claims
 the repair when it records the rejection. A fresh implementation session
@@ -367,7 +392,11 @@ whether it supports the decision.
 The run log shows counts. The summary can show a reported cause such as
 permission denied or tooling unavailable. Detailed evidence stays in
 encrypted state. A blocked worker cannot bypass the sandbox or approve its
-own edits. Existing attempt, budget and time limits still apply.
+own edits. When a coding worker reports a required edit is inaccessible,
+or a patch approval fails and the session produces no edits, RepoCrew
+stops that task and keeps the last validated revision. A different task
+can still pass review, verification and PR delivery. The overall run
+remains incomplete. Existing attempt, budget and time limits still apply.
 
 ### Handoff limits
 
@@ -619,7 +648,10 @@ keeps Git operations and the model API key outside the Codex process.
 flowchart TD
     Job["Worker job"] --> Engine["RepoCrew engine"]
     Engine --> Clone["Disposable clone at task tip"]
-    Clone --> CLI["Codex CLI session"]
+    Clone --> Box["Factory implementation container"]
+    Box --> CLI["Codex CLI with --yolo"]
+    Clone --> Reader["Read-only discovery and review"]
+    Reader --> Proxy
     CLI -->|Local token| Proxy["Local metering proxy"]
     Proxy -->|API key| API["OpenAI API"]
     CLI -->|Crew tools| Tools["Local MCP server"]
