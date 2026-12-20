@@ -336,6 +336,12 @@ waits for the lease to expire. A handoff needs a different worker, and
 a verification-only handoff keeps the last editor ineligible for review.
 A final review rejection fails the task without another paid coding session.
 
+A broken model stream, including a network read error, uses the same bounded
+recovery path. If usage is unknown, the request keeps its reserved cost.
+Review findings stay in encrypted live state for later coding and review
+sessions. A handoff without edits preserves outstanding feedback. Workers
+must submit a revision before the rejected task can return to review.
+
 ## Following a run
 
 Open a Factory worker log for task transitions and retry counts. The
