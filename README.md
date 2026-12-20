@@ -348,6 +348,22 @@ finish and ship after another task fails. Public reports omit raw check output.
 
 ## Factory retries and handoffs
 
+Factory allows **one voluntary handoff per task**. A worker can request it
+before the first review if another coding attempt remains, no transfer has
+occurred, the patch passes validation and the note explains what remains.
+The next worker must finish the task or explain any unresolved concerns
+for independent review. An implementation worker cannot approve the task.
+
+Review fixes, last attempts and assignments received from another worker
+omit the handoff option. RepoCrew enforces the same rule when processing
+results. It routes valid changes to a reviewer even if the worker asks for
+another transfer. Reviewers must reject incomplete work. An unchanged
+rejected revision cannot return to review.
+
+The Actions summary counts voluntary and automatic transfers separately.
+Automatic recovery for failed checks and missing edits still uses the
+task's retry limits. It never grants a voluntary continuation.
+
 RepoCrew compares the final checkout with the commit that started the
 assignment. The patch includes local commits and remaining staged,
 unstaged and new non-ignored files. RepoCrew validates the net changes
@@ -360,8 +376,8 @@ submissions stop that task, including empty handoffs. A worker can still
 verify a previously submitted handoff without another edit if there is no
 outstanding feedback or failed draft. Independent peer review still applies.
 
-Each task starts with three coding attempts. The first handoff that applies
-a patch adds one continuation. The first interrupted coding session or
+Each task starts with three coding attempts. A voluntary handoff adds
+one continuation. The first interrupted coding session or
 expired coding lease adds one replacement. Each review requesting changes
 adds one revision when another review is possible, up to two revisions.
 The maximum is seven coding sessions, three reviews and three replies per
@@ -708,6 +724,29 @@ flowchart TD
 </details>
 
 <details>
+<summary><strong>Can a worker hand off the same task again?</strong></summary>
+
+The worker receiving a partial patch may complete it or verify the existing
+edits. The original editor remains ineligible to approve an unchanged patch.
+A failed check follows the separate recovery path.
+
+```mermaid
+flowchart TD
+    Patch["Patch passes validation"] --> Ask{"Handoff requested<br/>with a note?"}
+    Ask -->|No| Review["Independent peer review"]
+    Ask -->|Yes| Eligible{"No prior transfer or review<br/>and attempts remain?"}
+    Eligible -->|No| Review
+    Eligible -->|Yes| Transfer["Transfer once with findings"]
+    Transfer --> Finish["Next worker finishes or verifies<br/>and reports unresolved concerns"]
+    Finish --> Review
+    Review -->|Changes requested| Fix["Revise and validate"]
+    Fix -->|Checked revision| Review
+    Review -->|Approved| Verify["Eligible for final verification"]
+```
+
+</details>
+
+<details>
 <summary><strong>What happens when a worker stops?</strong></summary>
 
 Recovery preserves the last committed revision and review findings. A
@@ -720,7 +759,7 @@ flowchart TD
     Event -->|Broken model stream| Release["Release assignment and file claims"]
     Event -->|Runner disappeared| Wait["Wait for the lease to expire"]
     Wait --> Release
-    Event -->|Explicit handoff| Next["Require a different worker"]
+    Event -->|Eligible voluntary handoff| Next["Require a different worker"]
     Release --> Retry{"Can retry?"}
     Next --> Retry
     Retry -->|Yes| Resume["Resume from the task branch<br/>with prior feedback"]
