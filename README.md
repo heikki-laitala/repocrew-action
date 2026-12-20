@@ -97,12 +97,28 @@ it to follow the target repository's commit style and use Conventional
 Commits by default. For issue tasks, RepoCrew adds the issue number,
 for example `feat: filter check results by path (#115)`.
 
-RepoCrew uses these messages on the work branch and when preparing
-reviewed PRs. Related changes share one PR with follow-up summaries in
-the description. Private-goal runs, demos and invalid titles use a
-file-based subject. Invalid descriptions are omitted. Internal notes
-are separate from commit fields. Treat generated commit messages as
-public, just like the changes themselves.
+RepoCrew uses the commit subject as the PR title. Private-goal runs,
+demos and invalid titles use a file-based subject.
+
+### Pull request descriptions
+
+For public Factory runs the approving reviewer writes a summary of the
+final diff and describes the regression tests during the existing review.
+RepoCrew keeps this text separate from the Git history and private notes.
+It adds issue closing links and links to the workflow run when the caller
+and target are the same repository.
+
+RepoCrew reads a single `pull_request_template.md` or
+`PULL_REQUEST_TEMPLATE.md` from the base commit in `.github/`, the root
+or `docs/`. It uses up to eight Markdown level-two or level-three headings
+and keeps checklist items unchecked. It omits comments, placeholder text
+and link targets. Without a supported template the description explains
+what changed, why and how it was verified.
+
+Public paragraphs use the commit privacy filters. If the summary is
+missing or rejected, RepoCrew falls back to the first public commit
+description or a file summary. Private-goal runs use the file summary.
+Treat generated text as public and check it before merging.
 
 ## Keep goals out of the run log
 
