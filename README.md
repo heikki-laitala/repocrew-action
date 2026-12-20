@@ -348,6 +348,29 @@ finish and ship after another task fails. Public reports omit raw check output.
 
 ## Factory retries and handoffs
 
+### Resolving a review finding
+
+In a live Factory run, a reviewer requesting changes must give one to six
+specific findings. Each names the affected file or symbol, expected behavior,
+observed problem and a way to verify the fix. For a test gap, the reviewer
+must identify the missing case.
+
+If another attempt is available, the worker that found the problem claims
+the repair when it records the rejection. A fresh implementation session
+gets the checklist and reports evidence for each finding. Project checks
+still apply. Another worker must review the revised patch and provide a
+verification result for every previous finding. Missing or contradictory
+review evidence consumes a review attempt and cannot approve a task.
+The engine checks the structure of the evidence. The reviewer evaluates
+whether it supports the decision.
+
+The run log shows counts. The summary can show a reported cause such as
+permission denied or tooling unavailable. Detailed evidence stays in
+encrypted state. A blocked worker cannot bypass the sandbox or approve its
+own edits. Existing attempt, budget and time limits still apply.
+
+### Handoff limits
+
 Factory allows **one voluntary handoff per task**. A worker can request it
 before the first review if another coding attempt remains, no transfer has
 occurred, the patch passes validation and the note explains what remains.
@@ -713,12 +736,35 @@ flowchart TD
     Pending -->|Yes| Reply["Author adopts or declines"]
     Reply --> Pending
     Pending -->|No| Review["Peer checks the full diff<br/>and prior findings"]
-    Review -->|Changes requested| Revise["Record findings and revise"]
+    Review -->|Changes requested| Revise["Reviewer claims the repair<br/>if attempts remain"]
     Revise -->|Checked revision| Ready
     Review -->|Approved| Done["Approved task"]
     Done -->|New suggestion| Pending
     Done -->|No pending work at report time| Verify["Eligible for verification"]
     Revise -->|Attempts exhausted| Failed["No PR for this task"]
+```
+
+</details>
+
+<details>
+<summary><strong>Who fixes a rejected patch?</strong></summary>
+
+The worker that requested changes switches roles. A separate worker
+reviews the result. This example starts with a missing regression test.
+
+```mermaid
+sequenceDiagram
+    participant A as Worker A
+    participant G as Shared board
+    participant B as Worker B
+    A->>G: Submit checked patch
+    B->>G: Record the missing case and claim repair
+    G-->>B: Start a fresh coding session
+    B->>B: Add regression test and run checks
+    B->>G: Submit revision with evidence
+    A->>G: Claim independent review of the revision
+    A->>A: Recheck each finding against the diff
+    A->>G: Record evidence and approve or reject
 ```
 
 </details>
