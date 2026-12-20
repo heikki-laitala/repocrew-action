@@ -120,6 +120,31 @@ missing or rejected, RepoCrew falls back to the first public commit
 description or a file summary. Private-goal runs use the file summary.
 Treat generated text as public and check it before merging.
 
+## Automatic PR follow-up
+
+Set `follow_up: true` in the Factory caller to request `@codex review`
+after PR delivery. This is off by default. Branch delivery, demos, preflight
+and hill climbing skip it. Configure Codex review on the target repository
+and provide an offline worker check or auto detection. The delivery token
+needs access to read checks and commit statuses, push commits, comment on
+PRs and resolve review threads.
+
+The controller waits for a completed Codex review of the exact PR head.
+It sends open Codex findings and failed check names to a fresh worker.
+Each PR gets up to three repair attempts within the original time and
+estimated API budget. GitHub Codex reviews use the connected account
+separately. Cancel the workflow to stop further work. Already submitted
+reviews and CI jobs can finish independently.
+
+Each repair must pass the offline check and an independent peer review.
+RepoCrew pushes only if the expected head still matches, replies to the
+Codex threads with the repair commit, resolves them and requests review
+again. Human threads are left for maintainers. Missing checks, an unknown
+review format or a pending required approval can leave a PR open at timeout.
+PR-only delivery always leaves merging to maintainers. With auto-merge,
+RepoCrew requires green checks, a clean review and a mergeable head under
+the target rules. It submits a SHA-pinned merge without queuing a later one.
+
 ## Keep goals out of the run log
 
 GitHub prints manual inputs in job setup logs before the first step runs.

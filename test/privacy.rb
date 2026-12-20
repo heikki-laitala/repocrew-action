@@ -31,9 +31,26 @@ class WorkflowPrivacy < Minitest::Test
     assert status.success?
   end
 
+  def test_follow_up_only_after_live_factory_pr_delivery
+    follow = @jobs.fetch('follow')
+    assert_equal %w[initialize report tasks], follow['needs']
+    ["needs.tasks.result == 'success'", 'inputs.follow_up', "inputs.mode == 'codex'",
+     "inputs.strategy == 'factory'", "inputs.delivery == 'pull-requests'",
+     "inputs.delivery == 'auto-merge'", '!cancelled()'].each do |gate|
+      assert_includes follow['if'], gate
+    end
+    assert_equal '${{ inputs.follow_up }}', @jobs.dig('tasks','with','follow_up')
+    nested = load_yaml('.github/workflows/task.yml')
+    assert_equal '${{ inputs.follow_up }}', nested.dig('jobs','deliver','steps',-1,'env','FOLLOW_UP')
+    env = follow['steps'].last.fetch('env')
+    assert_equal '${{ needs.report.outputs.snapshot }}', env['SNAPSHOT']
+    assert_equal '${{ secrets.REPOCREW_TOKEN }}', env['GH_TOKEN']
+    assert_equal '${{ steps.checks.outputs.image }}', env['WORKER_IMAGE']
+  end
+
   def test_scope_and_automation
     steps = @jobs.values.flat_map { |job| job.fetch('steps', []) }
-    assert_equal ['repocrew start','repocrew work'], steps.select{|s| s.fetch('env', {}).values.include?('${{ secrets.OPENAI_API_KEY }}')}.map{|s| s['run']}
+    assert_equal ['repocrew start','repocrew work','repocrew follow'], steps.select{|s| s.fetch('env', {}).values.include?('${{ secrets.OPENAI_API_KEY }}')}.map{|s| s['run']}
     steps.each do |s|
       next unless s.to_s.include?('OPENAI_API_KEY')
       assert_includes s['if'].to_s, "inputs.mode == 'codex'"

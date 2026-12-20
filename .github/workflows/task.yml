@@ -23,6 +23,9 @@ on:
       target:
         type: string
         required: true
+      follow_up:
+        type: boolean
+        default: false
       delivery:
         type: string
         required: true
@@ -143,6 +146,7 @@ jobs:
           GH_TOKEN: ${{ secrets.REPOCREW_TOKEN }}
           MODE: codex
           TARGET: ${{ inputs.target || github.repository }}
+          FOLLOW_UP: ${{ inputs.follow_up }}
           DELIVERY: ${{ inputs.delivery }}
           REPOCREW_STATE_KEY: ${{ secrets.REPOCREW_STATE_KEY }}
           BASE: ${{ inputs.base }}

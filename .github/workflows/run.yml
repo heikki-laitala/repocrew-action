@@ -40,6 +40,9 @@ on:
         description: Task limit (1-50)
         type: number
         default: 10
+      follow_up:
+        type: boolean
+        default: false
       delivery:
         type: string
         default: branch
@@ -135,7 +138,7 @@ jobs:
           TARGET: ${{ inputs.target || github.repository }}
           MODE: ${{ inputs.mode }}
           DELIVERY: ${{ inputs.delivery }}
-          NO_CHECK: ${{ inputs.strategy == 'factory' && !inputs.auto_detect && inputs.worker_check == '' && inputs.verify == '' }}
+          NO_CHECK: ${{ inputs.strategy == 'factory' && !inputs.auto_detect && inputs.worker_check == '' && (inputs.verify == '' || inputs.follow_up) }}
           HAS_TOKEN: ${{ secrets.REPOCREW_TOKEN != '' }}
         run: |
           [[ "$TARGET" =~ ^[a-zA-Z0-9_.-]+/[a-zA-Z0-9_.-]+$ ]] || exit 1
@@ -360,6 +363,7 @@ jobs:
       snapshot: ${{ needs.report.outputs.snapshot }}
       mode: ${{ inputs.mode }}
       target: ${{ inputs.target }}
+      follow_up: ${{ inputs.follow_up }}
       delivery: ${{ inputs.delivery }}
       auto_detect: ${{ inputs.auto_detect }}
       worker_check: ${{ inputs.worker_check }}
@@ -369,6 +373,41 @@ jobs:
     secrets:
       REPOCREW_TOKEN: ${{ secrets.REPOCREW_TOKEN }}
       REPOCREW_STATE_KEY: ${{ secrets.REPOCREW_STATE_KEY }}
+
+  follow:
+    needs: [initialize, report, tasks]
+    if: >-
+      !cancelled() && needs.tasks.result == 'success' && inputs.follow_up &&
+      inputs.mode == 'codex' && inputs.strategy == 'factory' &&
+      (inputs.delivery == 'pull-requests' || inputs.delivery == 'auto-merge')
+    runs-on: ubuntu-latest
+    timeout-minutes: ${{ fromJSON(needs.initialize.outputs.timeout) }}
+    steps:
+      - *installer
+      - *install
+      - name: Check out target for PR repairs
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: ${{ inputs.target || github.repository }}
+          token: ${{ secrets.REPOCREW_TOKEN }}
+          ref: ${{ needs.initialize.outputs.base }}
+          path: project
+          fetch-depth: 0
+      - *build_checks
+      - if: inputs.mode == 'codex'
+        run: repocrew follow
+        env:
+          MODE: codex
+          WORKER: '1'
+          TARGET: ${{ inputs.target || github.repository }}
+          DELIVERY: ${{ inputs.delivery }}
+          BASE: ${{ needs.initialize.outputs.base }}
+          SNAPSHOT: ${{ needs.report.outputs.snapshot }}
+          WORKER_IMAGE: ${{ steps.checks.outputs.image }}
+          WORKER_CHECK: ${{ inputs.worker_check || steps.checks.outputs.check }}
+          GH_TOKEN: ${{ secrets.REPOCREW_TOKEN }}
+          REPOCREW_STATE_KEY: ${{ secrets.REPOCREW_STATE_KEY }}
+          CODEX_API_KEY: ${{ secrets.OPENAI_API_KEY }}
 
   incomplete:
     needs: [report, tasks]
