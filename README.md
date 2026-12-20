@@ -348,6 +348,18 @@ finish and ship after another task fails. Public reports omit raw check output.
 
 ## Factory retries and handoffs
 
+RepoCrew compares the final checkout with the commit that started the
+assignment. The patch includes local commits and remaining staged,
+unstaged and new non-ignored files. RepoCrew validates the net changes
+before publishing them. Local commit messages and history stay in the
+disposable clone. The log shows whether HEAD moved and whether edits remain.
+
+If a coding session returns no edits when a change is needed, a different
+worker gets the next attempt when one remains. Two consecutive empty
+submissions stop that task, including empty handoffs. A worker can still
+verify a previously submitted handoff without another edit if there is no
+outstanding feedback or failed draft. Independent peer review still applies.
+
 Each task starts with three coding attempts. The first handoff that applies
 a patch adds one continuation. The first interrupted coding session or
 expired coding lease adds one replacement. Each review requesting changes
@@ -574,7 +586,7 @@ flowchart TD
     CLI -->|Crew tools| Tools["Local MCP server"]
     Tools -->|Check draft| Sandbox["Offline check container"]
     Tools -->|Messages| Board["Encrypted run state"]
-    CLI -->|Uncommitted edits| Engine
+    CLI -->|Net edits since checkout| Engine
     Engine -->|Validate and commit| Git["Task branch"]
 ```
 
